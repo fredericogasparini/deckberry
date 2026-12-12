@@ -88,8 +88,9 @@ chown $U:$U $R/dev/rx3-ui-state
 ulimit -r 99; ulimit -l unlimited; ulimit -c 0
 cd $RX3_USERHOME
 # The player's output, up to RX3_LOG_MAX_MB; past that it is read and dropped, so the player never blocks on it.
+# stdbuf: head would otherwise hold lines back until it has 4 KB, and the USB attach below waits for one of them.
 log_capped() {
-  if [ "${RX3_LOG_MAX_MB:-0}" -gt 0 ]; then { head -c $((RX3_LOG_MAX_MB * 1048576)); printf '\n[log stopped at %s MB]\n' "$RX3_LOG_MAX_MB"; cat > /dev/null; } > "$1"
+  if [ "${RX3_LOG_MAX_MB:-0}" -gt 0 ]; then { stdbuf -o0 head -c $((RX3_LOG_MAX_MB * 1048576)); printf '\n[log stopped at %s MB]\n' "$RX3_LOG_MAX_MB"; cat > /dev/null; } > "$1"
   else cat > "$1"; fi
 }
 # The RMX: one more preload, and the player gets every RX3_RMX_* setting the environment has.

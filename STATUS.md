@@ -24,6 +24,7 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 - Two decks playing with the RMX on: the firmware draws 49 changed frames a second, the player takes 87% of one core
   (the whole Pi about 35% busy), the SoC at 49 C at 1500 MHz, and `get_throttled` 0x0 (no under-voltage with that
   charger, the controller and the stick).
+- The project's logo on the empty deck screen (`replace-logo.py` on the installed player, 2026-12-12).
 - Not yet: the presenter, the touch buttons and the touch panel (no display), the sound itself (heard by a person on
   the controller), a long session's heat.
 

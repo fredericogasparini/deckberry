@@ -304,6 +304,13 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
 - `pc/run.sh` starts its container with core dumps off. Each crash of the emulated player used to leave a file of about
   1 GB (`qemu_*.core`) in `rootfs/root/pdj`.
 
+## The player's log is written at once
+
+- `rx3-start.sh` sent the player's output through `head -c`, which writes to a file only in blocks of 4 KB. The start-up
+  waits for the line "control adapter ready" before it attaches a stick that is already plugged in, so that could take up
+  to 30 s, and the last lines before a crash could be lost. `head` now runs unbuffered (`stdbuf -o0`). Checked on a Pi 4
+  with the same pipeline outside the player: the line shows up at once, and the size limit still works.
+
 ## The project's logo on the empty deck screen
 
 - While no track is loaded, the deck screen shows the deckberry logo instead of the original one.
