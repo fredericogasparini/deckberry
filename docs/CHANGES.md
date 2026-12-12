@@ -304,6 +304,16 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
 - `pc/run.sh` starts its container with core dumps off. Each crash of the emulated player used to leave a file of about
   1 GB (`qemu_*.core`) in `rootfs/root/pdj`.
 
+## The project's logo on the empty deck screen
+
+- While no track is loaded, the deck screen shows the deckberry logo instead of the original one.
+  `handoff/replace-logo.py` writes it over the two original images (492x70 and 560x92, RGB565) in the chroot's copy of
+  `imagedata.dat`; `build-rootfs.sh` runs it. It checks the original pixels first and writes nothing if they are not
+  firmware 1.19's. `--original` puts the player's own artwork back.
+- The source is `assets/logo.svg`. After changing it, `python3 pc/render-logo.py` redraws the two PNGs in
+  `handoff/logo/` and the README's `assets/logo-banner.svg`.
+- An installed Pi needs `replace-logo.py` run once by hand: `install-rx3.sh --update` keeps the existing runtime.
+
 ## Neutral names
 
 - The project is now called **deckberry** and has its own repository, with a history that starts here. The README opens with a statement that it is not affiliated with the

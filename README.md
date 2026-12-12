@@ -1,5 +1,7 @@
 # deckberry
 
+![deckberry logo](assets/logo-banner.svg)
+
 A standalone DJ player on a Raspberry Pi, with a USB DJ controller and a touch screen.
 
 > **Not affiliated.** This is an independent, non-commercial hobby project. It is not affiliated with, endorsed by or
@@ -204,10 +206,11 @@ chroot from it. Nothing is ever written (flashed) to any device.
 | `provision.sh` | Optional Pi report and desktop-app cleanup. |
 | `handoff/` | Everything that runs on the Pi: install and start-up scripts, `fb-present.c` (draws the firmware picture and the buttons on the panel), `touch-bridge.c` (turns touches into firmware touches and keys), `controller-bridge.py` (controller MIDI to player keys and lights), `control-shim.c` (runs inside the player and takes those keys), `pi-controls.h` (the layout shared by the presenter and the touch bridge). |
 | `handoff/rmx/` | The RMX: `librx3_rmx.so` (preloaded into the player), its artwork generator and drum sounds. MPL-2.0, derived from the XDJ-RX3 Toolkit. |
+| `handoff/replace-logo.py`, `handoff/logo/` | Put the project's logo on the player's empty deck screen. |
 | `handoff/PI-SETUP-NOTES.md` | Engineering notes: what was found about the firmware, and why the host is set up the way it is. |
 | `pc/` | The PC emulator (development only). |
 | `docs/` | The fork's changelog and the Pi install notes. |
-| `assets/` | The boot image the installer sets up. |
+| `assets/` | The boot image the installer sets up, and the logo: `logo.svg` (the source) and `logo-banner.svg` (above). |
 | `KEYMAP.md`, `INSTALL.md`, `STATUS.md`, `ROADMAP.md` | Controls, the manual install, what works, and what is planned. |
 
 ## Upstream history

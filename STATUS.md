@@ -30,6 +30,8 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 ## This fork: tested in the emulator, not yet on a Pi
 
 **Display and touch**
+- The project's logo on the empty deck screen (the 492x70 image). The 560x92 one is replaced too, but the screen that
+  shows it was not looked for.
 - 1024x600 with `RX3_FIT=fit`: the firmware picture at 960x600 on the left, the 64 px side column on the right.
 - `RX3_FILTER=area-sharp`: sharper text and waveforms than bilinear (measured 13.9 against 11.5 at 1024x600).
 - Side column: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU (hold: UTILITY), SHORTCUT, with the current screen's

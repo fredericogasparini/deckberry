@@ -47,6 +47,8 @@ cd $H && arm-linux-gnueabi-gcc -std=gnu11 -march=armv7-a -mfpu=neon -mfloat-abi=
 mkdir -p $R/root/pdj/rmx
 python3 rmx/make-assets.py $X/gui/pset/imagedata/imagedata.dat $R/root/pdj/rmx
 cp -f rmx/sounds/*.wav $R/root/pdj/rmx/
+echo "== logo: the project's, in place of the one on the empty deck screen"
+python3 replace-logo.py $X/gui/pset/imagedata/imagedata.dat $R/root/gui/pset/imagedata/imagedata.dat
 echo "== disable vendor GPU driver (software DirectFB)"
 mkdir -p $R/usr/lib/disabled
 [ -e $R/usr/lib/directfb-1.4-0/gfxdrivers/libdirectfb_gal.so ] && mv $R/usr/lib/directfb-1.4-0/gfxdrivers/libdirectfb_gal.so $R/usr/lib/disabled/ || true
