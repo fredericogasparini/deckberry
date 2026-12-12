@@ -1,0 +1,30 @@
+# Proprietary firmware and vendor material — never commit these (adapted from mikayla-fox's .gitignore).
+handoff/extracted/
+handoff/pi-runtime/
+handoff/firmware/
+handoff/*.UPD
+handoff/XDJ-RX3_*.zip
+handoff/official-source-*.zip
+handoff/rbp
+handoff/rbp-pi
+handoff/aes256.key
+handoff/runtime-symlinks.json
+
+# Generated on this PC: the chroot (contains the player), the stick copy, run logs, built helpers
+rootfs/
+usb-cow/
+run/
+run.prev/
+hostbin/
+handoff/build/
+__pycache__/
+*.o
+*.so
+*.log
+
+# per-machine settings
+handoff/rx3.conf
+handoff/rx3-display.conf
+
+# our chat handoff notes (local only)
+HANDOFF.md
