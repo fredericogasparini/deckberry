@@ -23,7 +23,7 @@ player's own picture. `RX3` and `rx3` in file names, settings and log lines are 
 - a way to run the whole thing on a PC, in a window, for development.
 
 **Status.** This is a personal build. It is not a release. The fork's changes have been tested in the PC emulator
-with a real controller, but not on a Pi yet. What mikayla-fox and mutlisensor verified on their Pis is listed in
+with a real controller, and installed once on a Pi 4 without a display. What mikayla-fox and mutlisensor verified on their Pis is listed in
 [STATUS.md](STATUS.md). [docs/CHANGES.md](docs/CHANGES.md) lists every change in this fork and what still needs
 checking on the hardware.
 
@@ -180,6 +180,10 @@ sh pc/run.sh --size 1024x600 --fit --touch mt
 which USB stick to use, and `--no-sound`. The controller works when it is plugged into the PC, sound included: master on
 its master outputs, headphones on its phones jack (it may click under emulation). `pc/test-layout.c` checks the touch layout
 maths. `pc/flx4-meter-sweep.py` finds the CC values that light the controller's level meter LEDs.
+
+A Pi without a display yet: `sh pc/pi-view.sh admin@pi.local` shows its firmware screen in the same window on the PC
+(over passwordless SSH, about 5 frames a second), and a click there is a touch on the Pi. The touch buttons are not
+drawn in it, but tapping where they sit works (the top bar: SOURCE at the top, just left of the recording timer).
 
 ## Firmware is not included
 

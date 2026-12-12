@@ -291,6 +291,19 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
   full width, drawn only while something is wrong.
 - With a side column (1024x600 with `RX3_FIT=fit`) nothing changed.
 
+## Watching a headless Pi from the PC
+
+- `pc/pi-view.sh [user@host]` streams the firmware's frame snapshot from a Pi over SSH into `pc/viewer.py`, so a Pi
+  with no display can be used from the PC. Clicks in the window go back over SSH to `rx3-touch-bridge --replay` on
+  the Pi, rescaled from the viewer's 0..4095 multitouch units to firmware pixels. It shows the firmware's picture
+  only: the presenter (and so the touch buttons it draws) does not run without a display, but the touch bridge still
+  takes taps on them. Used on the first Pi 4 install to open SOURCE and browse the USB stick.
+
+## No crash dumps from the emulator
+
+- `pc/run.sh` starts its container with core dumps off. Each crash of the emulated player used to leave a file of about
+  1 GB (`qemu_*.core`) in `rootfs/root/pdj`.
+
 ## Neutral names
 
 - The project is now called **deckberry** and has its own repository, with a history that starts here. The README opens with a statement that it is not affiliated with the

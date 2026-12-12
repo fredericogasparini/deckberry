@@ -147,8 +147,9 @@ if [ -n "$USB" ]; then
     [ -d "$COW/PIONEER" ] && set -- "$@" -v "$COW:/usbcow"
 fi
 echo "rx3-pc: starting the player under qemu-arm (the first screen takes a while)"
+# core=0: a crash of the player would otherwise leave qemu's 1 GB memory dump in rootfs/root/pdj.
 docker run --rm --name "$NAME" \
-    --cap-add SYS_ADMIN --cap-add SYS_NICE --cap-add SYS_PTRACE --ulimit rtprio=99:99 --ulimit memlock=-1:-1 \
+    --cap-add SYS_ADMIN --cap-add SYS_NICE --cap-add SYS_PTRACE --ulimit rtprio=99:99 --ulimit memlock=-1:-1 --ulimit core=0:0 \
     --security-opt apparmor=unconfined \
     "$@" -e PCW_UID="$(id -u)" -e RX3_FW_IDLE_FPS -e RX3_QUANTIZE -e RX3_SEARCH_LATIN -e RX3_TEMPO_WHOLE_BPM -e RX3_BROWSE_BACK -e RX3_RMX \
     $(env | sed -n 's/^\(RX3_RMX_[A-Z_]*\)=.*/-e \1/p') \

@@ -11,6 +11,22 @@ There are two levels of testing here:
 - **Upstream** (mikayla-fox on a Pi 4 with the original 7-inch DSI panel, mutlisensor on a Pi 5 with Touch Display 2)
   verified everything under "Verified on hardware by upstream". This fork keeps that code, except where it says so.
 
+## This fork on a Pi 4 (first install, 2026-12-11, no display yet)
+
+Raspberry Pi 4B, Raspberry Pi OS Lite 64-bit (kernel 6.18), the same player code as this repository's first commit,
+powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched and touched from the PC with
+`pc/pi-view.sh`.
+
+- `install-rx3.sh --update` and the `rx3` service: the player starts at boot, without a display too (the presenter
+  waits for one).
+- The controller (`flx4`) plugged in after boot: the service restarts with the sound on it and the controller bridge
+  starts (jog scale 0.729, auto). A USB stick with an exported library mounts as USB1 and the library opens.
+- Two decks playing with the RMX on: the firmware draws 49 changed frames a second, the player takes 87% of one core
+  (the whole Pi about 35% busy), the SoC at 49 C at 1500 MHz, and `get_throttled` 0x0 (no under-voltage with that
+  charger, the controller and the stick).
+- Not yet: the presenter, the touch buttons and the touch panel (no display), the sound itself (heard by a person on
+  the controller), a long session's heat.
+
 ## This fork: tested in the emulator, not yet on a Pi
 
 **Display and touch**
