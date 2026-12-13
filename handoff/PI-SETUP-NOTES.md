@@ -286,15 +286,18 @@ What changed:
 - SHORTCUT (0x210) opens a full settings screen that was unreachable before: time/remain, auto cue, load lock,
   quantize beat value, hot cue auto load, LCD and jog LCD brightness, vinyl speed adjust per deck, waveform colour,
   MY SETTINGS load, EQ/ISO, effect quantize, headphones mono split, mixer mode player/MIDI, fader curve.
-- MENU (0x206), pressed and released with the finger: a tap only does something on the source screen; held (~2 s)
+- MENU (0x206), pressed and released with the finger: a tap opens the track filter on the browse screens and does something on the source screen; held (~2 s)
   it opens UTILITY from any screen (firmware's own hold).
+- SETTINGS (settings-ui.h): the MENU button sends 0x206 as a tap when it is let go within 0.5 s; held, it opens this
+  list. Its Firmware settings item holds 0x206 until UTILITY is up (2.5 s at most); Shortcut taps 0x210. Both keys are
+  toggles, so the bridge checks rx3_screen() first. While it is open the presenter draws it over the whole picture and the touch
+  bridge sends the firmware no touches.
 - Touch buttons (2026-12, after wilfredilagan/full-touch-ui-xdj-rx3): the old top rail is gone and the firmware
   picture fills the panel. With RX3_FIT=fit and >= 48 spare px (1024x600: 64) the picture sits left and a column
-  on the right holds SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU, SHORTCUT (pi-controls.h "Side column"),
+  on the right holds SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU (pi-controls.h "Side column"),
   lit in the player's selection blue for the screen that is up. Without spare width the first five go into the
   firmware picture's header (x 680-956; a column under the SEARCH tab on the search screen). Always in the picture:
-  EJECT USBn under MY SETTINGS MENU on SOURCE (held 2 s, USB STOP 0x8002), POWER OFF in the UTILITY header
-  (held 3 s) and VINYL / SLIP / Q in each deck's title bar. The screen is told from the frame's pixels
+  EJECT USBn under MY SETTINGS MENU on SOURCE (held 2 s, USB STOP 0x8002) and VINYL / SLIP / Q in each deck's title bar. The screen is told from the frame's pixels
   (rx3_screen; checked on 24 captured v1.19 screens).
 - The knob push (RotarySelector) selects on every screen except the deck screen, where it does nothing: on the
   source screen it opens the focused device. So the bridge only substitutes BROWSE on the deck screen, detected

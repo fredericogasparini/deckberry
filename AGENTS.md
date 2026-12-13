@@ -32,11 +32,13 @@ card and a 1024x600 HDMI panel with USB touch. User-facing docs: [README.md](REA
 | `handoff/control-shim.c` | Also preloaded: reads key commands from the `/dev/rx3-control` FIFO and injects them into the firmware's key queue; publishes the panel LED table to `/tmp/rx3-leds`; sets up the mixer; runtime hooks (accent-free search) |
 | `handoff/patch-player.py` | Static patches to the player binary (`rbp` → `rbp-pi`): clock, drawing depth (`RX3_FW_BPP`), GPIO stubs, audio profile |
 | `handoff/fb-present.c`, `pi-controls.h`, `scale-kernel.h` | Host-side presenter: scales the snapshot to the panel, draws the side column and in-picture buttons, recognises the firmware's screens from pixels |
+| `handoff/settings-ui.h`, `rx3-settings.sh` | The SETTINGS list: its items, geometry and file (both C programs); the safe reader of `rx3-settings.conf` |
 | `handoff/touch-bridge.c` | Touch/mouse → the firmware's touch device, and the side column's buttons |
 | `handoff/controller-bridge.py`, `controllers.py` | MIDI from the controller → firmware keys; firmware LEDs → controller lights and meters |
 | `handoff/rx3-env.sh`, `rx3_env.py` | Paths and every `RX3_*` setting with its default |
 | `handoff/rx3-start.sh`, `rx3-stop.sh`, `mount-rx3.sh`, `*-hotplug.sh`, `rx3-watchdog.sh` | Start-up, mounts, USB and controller hotplug, watchdog (run by the `rx3` service) |
 | `handoff/build-rootfs.sh` | Builds the chroot from the recovered firmware and compiles `fbshim.so` |
+| `handoff/rx3-save-logs.sh` | SETTINGS, "Save logs to USB": the only script that writes to a stick itself |
 | `handoff/install.sh`, `install-rx3.sh` | Install on the Pi (`install.sh doctor` checks prerequisites) |
 | `handoff/rmx/` | The RMX (MPL-2.0, from the XDJ-RX3 Toolkit): `librx3_rmx.so`, preloaded after `fbshim.so` when `RX3_RMX=1`; `make-assets.py` makes its artwork from `imagedata.dat` at build time. See its README |
 | `pc/` | PC-only emulator and tools (below) |
@@ -92,11 +94,14 @@ natively on the PC. A controller plugged into the PC works, sound included: `pc/
 headphones to FIFOs and `pc/audio-out.py` plays them on the controller (outputs 1/2 and 3/4). Under qemu it may click.
 
 ```bash
+sudo apt install qemu-user-binfmt gcc            # once: the PC runs the ARM player through qemu-arm
 docker build -t rx3-pc pc/                       # once: cross compiler + qemu-user image
 sh pc/build-hostbin.sh                           # after changing fb-present.c, touch-bridge.c or pi-controls.h
 sh pc/run.sh --size 1024x600 --fit --touch mt    # the fork's panel; --usb DIR picks the library stick
 sh pc/fw-depth.sh 16|32                          # switch the built chroot's drawing depth
 gcc -O2 -Wall -Wno-misleading-indentation -Wno-unused-function -o /tmp/test-layout pc/test-layout.c -lm && /tmp/test-layout
+gcc -O2 -Wall -Wno-unused-function -o /tmp/test-settings pc/test-settings.c && /tmp/test-settings
+python3 pc/test-touch-settings.py                # the touch bridge on the SETTINGS list
 ```
 
 After changing a shim, rebuild `rootfs/lib/fbshim.so` with the `build-rootfs.sh` compiler line (via

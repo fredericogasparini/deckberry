@@ -35,17 +35,23 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
   shows it was not looked for.
 - 1024x600 with `RX3_FIT=fit`: the firmware picture at 960x600 on the left, the 64 px side column on the right.
 - `RX3_FILTER=area-sharp`: sharper text and waveforms than bilinear (measured 13.9 against 11.5 at 1024x600).
-- Side column: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU (hold: UTILITY), SHORTCUT, with the current screen's
+- Side column: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU, with the current screen's
   button lit, including after coming back from SOURCE.
 - 1280x800 (no side column): the top bar (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU gear) in the same place on
   every screen, checked on deck, browse, SEARCH, SOURCE, UTILITY and SHORTCUT, each button hit; the status strip
-  along the bottom (with `RX3_STATUS_TEST=audio`). POWER OFF moved left of the bar on UTILITY, into a part of the
-  header the firmware leaves empty (checked on a captured frame); not tapped or held there yet.
-- BROWSE held 0.5 s opens SHORTCUT.
+  along the bottom (with `RX3_STATUS_TEST=audio`).
+- SETTINGS (MENU held): opened and used by hand in the emulator, with Shortcut and Firmware settings. That found a tap on
+  MENU no longer reaching the player, and wrong screens after going to Shortcut or Firmware settings twice; both were
+  changed, and the new version is tested only by `pc/test-touch-settings.py` so far (simulated touches: opening, choices,
+  scrolling, DISCARD, the holds, what is saved, going to and from those screens). The list was drawn at 1024x600 and
+  800x480. The temperature, CPU and RAM blocks on top, the About window and Crossfader curve were only drawn or
+  driven by the test, with the PC's own values; the curve was not heard. Save logs to USB was used by hand in
+  the emulator, where it writes into the stick's folder, and tested on a simulated FAT stick in a container (a file open on
+  it, a full stick, no stick). Not on a Pi yet.
 - VINYL / SLIP / Q in each deck's title bar, lit from the firmware's LEDs.
 - The selected COLOR FX in the deck boxes, blue while on.
-- EJECT USBn on SOURCE (hold 2 s), POWER OFF on UTILITY (hold 3 s): drawn and timed. Not tried with a real stick
-  removal or a real shutdown.
+- EJECT USBn on SOURCE (hold 2 s): drawn and timed. Not tried with a real stick
+  removal.
 - Multitouch USB panel (type B, 0..4095) and single-touch panels, as faked by the emulator.
 
 **Controller**
@@ -156,7 +162,7 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 
 - 1024x600 HDMI with USB touch: EDID, `--display hdmi` and the touch axes.
 - The presenter's CPU at 60 fps on a Pi 4 with the default bilinear filter (`area-sharp` is sharper, at about 4x the cost).
-- POWER OFF and EJECT with a real stick.
+- SETTINGS: RESTART and Turn off; and EJECT with a real stick.
 - The crossfader sound in THRU and on curve 2, and the level meters next to the library software on the real audio path.
 - `install-rx3.sh` with the fork's `--fit` and `--filter` options.
 - The CPU saving of drawing at 16 bpp (`RX3_FW_BPP`), and that the picture has no 16-bit artifacts on the panel.

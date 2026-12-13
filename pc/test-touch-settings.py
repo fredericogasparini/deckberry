@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Drive rx3-touch-bridge --replay through the SETTINGS screen and check what it does (PC only).
+
+    python3 pc/test-touch-settings.py      (needs gcc)
+
+It builds the bridge for a new temporary folder that stands in for the chroot, with a picture that has only the browse
+screens' grey header, so the top bar is there. Points are firmware pixels (settings-ui.h).
+"""
+import os, struct, subprocess, sys, tempfile, time
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'handoff', 'touch-bridge.c')
+ROOT = tempfile.mkdtemp(prefix='rx3-test-'); TB = ROOT + '/touch-bridge'
+subprocess.run(['gcc', '-O2', '-Wall', '-Wno-misleading-indentation', '-Wno-unused-function', '-DRX3_ROOT_PATH="%s"' % ROOT, '-o', TB, SRC], check=True)
+os.mkdir(ROOT + '/dev'); os.mkdir(ROOT + '/tmp')
+row = b'\x18\x18\x18\0' * 1280
+open(ROOT + '/dev/fb0', 'wb').write(row * 50 + bytes(1280 * 750 * 4))
+for f in ('/dev/rx3-control', '/touch', '/priv'): os.mkfifo(ROOT + f)
+ctl, touch, priv = (os.open(ROOT + f, os.O_RDWR | os.O_NONBLOCK) for f in ('/dev/rx3-control', '/touch', '/priv'))
+conf = ROOT + '/rx3-settings.conf'
+env = dict(os.environ, RX3_PRIV=ROOT + '/priv', RX3_SETTINGS=conf, RX3_TEMPO_WHOLE_BPM='1', RX3_BROWSE_BACK='1', RX3_SEARCH_LATIN='1',
+           RX3_QUANTIZE='on', RX3_RMX='1', RX3_JOG_SCALE='0.85', RX3_JOG_DEADZONE='5', RX3_FILTER='', RX3_FB='/nonexistent')
+env.pop('RX3_FIT', None)
+p = subprocess.Popen([TB, '--replay', ROOT + '/touch'], stdin=subprocess.PIPE, stderr=open(ROOT + '/log', 'w'), env=env)
+def ev(t, c, v): p.stdin.write(struct.pack('llHHi', 0, 0, t, c, v))
+def syn(): ev(0, 0, 0); p.stdin.flush(); time.sleep(0.05)
+def down(x, y, s=0): ev(3, 0x2f, s); ev(3, 0x35, x); ev(3, 0x36, y); ev(3, 0x39, 1); syn()
+def move(x, y): ev(3, 0x2f, 0); ev(3, 0x35, x); ev(3, 0x36, y); syn()
+def up(s=0): ev(3, 0x2f, s); ev(3, 0x39, -1); syn()
+def tap(x, y): down(x, y); up()
+def drain(fd):
+    b = b''
+    while True:
+        try: b += os.read(fd, 65536)
+        except BlockingIOError: return b
+def keys(): return [r[:2] for r in struct.iter_unpack('iiiifi', drain(ctl))]
+def state():
+    b = open(ROOT + '/dev/rx3-ui-state', 'rb').read(); v = struct.unpack_from('IIiiiIiiiIii', b)
+    return dict(hold=v[5], open=v[7], scroll=v[8], changed=v[9], text=[b[48 + 12 * i:60 + 12 * i].split(b'\0')[0].decode() for i in range(18)])
+fails = 0
+def check(what, ok):
+    global fails
+    if not ok: fails += 1; print('FAIL', what, state())
+MENU, RMX, JOG, PREV, NEXT = (1145, 25), 6, 8, 1000, 1200
+H = [124, 68, 68, 44, 68, 68, 68, 44, 68, 68, 68, 44, 68, 44, 68, 68, 68, 68]
+def y(i, scroll=0): return 80 + sum(H[:i]) + H[i] // 2 - scroll
+# The player's screen, as rx3_screen() tells it: the browse header, or the size of a white title (0 lit samples: OTHER).
+def screen(name):
+    top = bytearray(row * 50) if name == 'browse' else bytearray(1280 * 50 * 4)
+    if name in ('shortcut', 'utility'):
+        top[(25 * 1280 + 50) * 4:(25 * 1280 + 50) * 4 + 3] = b'\x95\x95\x95'
+        for k in range({'shortcut': 147, 'utility': 87}[name]):
+            o = ((8 + 2 * (k // 50)) * 1280 + 2 * (k % 50) + 100) * 4; top[o:o + 3] = b'\xff\xff\xff'
+    with open(ROOT + '/dev/fb0', 'r+b') as f: f.write(top)
+def hold(p, s=0): down(*p, s); time.sleep(0.6); up(s)
+time.sleep(0.3)
+check('closed at start', state()['open'] == 0 and state()['text'][JOG] == '0.85'); keys()
+# A finger on the player's picture is let go when MENU opens the list.
+tap(*MENU); check('a tap is the player\'s MENU', state()['open'] == 0 and keys() == [(0x206, 0), (0x206, 2)])
+down(600, 400); drain(touch); hold(MENU, 1); time.sleep(0.2); r = drain(touch)
+check('open', state()['open'] == 1); check('MENU held sends no key', keys() == [])
+check('the touch underneath is released', len(r) >= 6 and r[-6] == 0); up()
+# Taps stay in the list and change a choice; back to where it was is no change at all.
+drain(touch); tap(1100, y(0)); tap(200, y(0)); check('the meters are only to look at', state()['open'] == 1 and state()['changed'] == 0 and keys() == [])
+tap(NEXT, y(RMX)); check('RMX off', state()['text'][RMX] == 'OFF' and state()['changed'] == 1 << RMX)
+check('no touch reaches the player', drain(touch) == b'')
+tap(PREV, y(RMX)); check('RMX back on: nothing pending', state()['changed'] == 0)
+tap(300, y(RMX)); check('a label is not a button', state()['changed'] == 0)
+# A drag scrolls, and changes nothing.
+down(NEXT, y(RMX)); move(NEXT, y(RMX) - 100); move(NEXT, y(RMX) - 200); up()
+check('drag', state()['scroll'] == 200 and state()['changed'] == 0)
+tap(NEXT, y(JOG, 200)); check('a value set by hand, then AUTO', state()['text'][JOG] == 'AUTO' and state()['changed'] == 1 << JOG)
+# Close and open: still pending. A short press on RESTART does nothing. DISCARD drops the change.
+tap(1225, 30); check('X closes', state()['open'] == 0); hold(MENU); check('still pending', state()['changed'] == 1 << JOG)
+tap(1100, 750); check('a tap on RESTART does nothing', drain(priv) == b'' and state()['open'] == 1 and not os.path.exists(conf))
+down(1100, 750); time.sleep(1.2); up(); check('nor do 1.2 s', drain(priv) == b'' and state()['hold'] == 0)
+tap(850, 750); check('DISCARD', state()['changed'] == 0 and state()['text'][JOG] == '0.85')
+# Links, and the bar's other buttons.
+SHORT, MDOWN, MUP = [(0x210, 0), (0x210, 2)], [(0x206, 0)], [(0x206, 2)]
+tap(300, y(1)); check('Shortcut: the list waits for it', state()['open'] == 1 and keys() == SHORT)
+screen('shortcut'); time.sleep(0.2); check('Shortcut is up', state()['open'] == 0 and keys() == [])
+hold(MENU); tap(300, y(1)); time.sleep(0.2); check('Shortcut again: stays in it', state()['open'] == 0 and keys() == [])
+hold(MENU); tap(*MENU); check('closing over Shortcut leaves it', state()['open'] == 1 and keys() == SHORT)
+screen('browse'); time.sleep(0.2); check('and the list is gone', state()['open'] == 0 and keys() == [])
+hold(MENU); tap(300, y(2)); check('Firmware settings: MENU held', state()['open'] == 1 and keys() == MDOWN)
+time.sleep(1); check('until it is up', keys() == []); screen('utility'); time.sleep(0.2); check('let go', state()['open'] == 0 and keys() == MUP)
+hold(MENU); tap(300, y(2)); time.sleep(0.2); check('Firmware settings again: stays', state()['open'] == 0 and keys() == [])
+hold(MENU); tap(1225, 30); check('X over it: MENU held', state()['open'] == 1 and keys() == MDOWN)
+screen('shortcut'); time.sleep(0.2); check('Shortcut was under it: left too', state()['open'] == 1 and keys() == MUP + SHORT)
+screen('browse'); time.sleep(0.2); check('back', state()['open'] == 0 and keys() == [])
+hold(MENU); tap(300, y(2)); time.sleep(2.8); check('never comes up: let go, list closed', state()['open'] == 0 and keys() == MDOWN + MUP)
+hold(MENU); tap(815, 25); check('SOURCE closes the list', state()['open'] == 0 and keys() == [(0x201, 0), (0x201, 2)])
+down(881, 25); time.sleep(0.8); check('BROWSE held: no SHORTCUT', keys() == []); up(); check('BROWSE', keys() == [(0x202, 0), (0x202, 2)])
+# Save logs to USB: a tap asks for it, and the button shows what the script wrote; not an old result.
+LOGS = 14
+def result(t):
+    with open(ROOT + '/tmp/new', 'w') as f: f.write(t + '\n')
+    os.rename(ROOT + '/tmp/new', ROOT + '/tmp/rx3-save-logs'); time.sleep(0.4)
+result('SAVED OLD'); hold(MENU); down(300, 700); move(300, 100); up(); sc = state()['scroll']; check('SAVE', state()['text'][LOGS] == 'SAVE')
+tap(300, y(LOGS, sc)); check('its label is not a button', drain(priv) == b'')
+tap(1100, y(LOGS, sc)); time.sleep(0.3); check('saving', drain(priv) == b'logs\n' and state()['text'][LOGS] == 'SAVING')
+tap(1100, y(LOGS, sc)); check('once at a time', drain(priv) == b'')
+result('SAVING'); check('still', state()['text'][LOGS] == 'SAVING'); result('SAVED USB1'); check('done', state()['text'][LOGS] == 'SAVED USB1')
+tap(1100, y(LOGS, sc)); result('NO STICK'); check('again', drain(priv) == b'logs\n' and state()['text'][LOGS] == 'NO STICK')
+tap(*MENU); hold(MENU); check('SAVE again', state()['text'][LOGS] == 'SAVE' and state()['changed'] == 0); tap(*MENU); keys()
+# About: over the list; its X and a tap beside it go back to the list where it was, MENU closes both.
+hold(MENU); down(300, 700); move(300, 100); up(); sc = state()['scroll']; tap(300, y(17, sc)); check('About', state()['open'] == 3)
+tap(600, 400); down(600, 600); move(600, 200); up(); check('nothing under it moves', state()['open'] == 3 and state()['scroll'] == sc and state()['changed'] == 0)
+tap(1070, 150); check('X: back to the list', state()['open'] == 1 and state()['scroll'] == sc)
+tap(300, y(17, sc)); tap(60, 400); check('beside it: the same', state()['open'] == 1 and state()['scroll'] == sc)
+tap(300, y(17, sc)); keys(); tap(*MENU); check('MENU closes both', state()['open'] == 0 and keys() == [])
+# Turn off: 3 s. It is near the end of the list.
+hold(MENU); down(300, 700); move(300, 100); up(); sc = state()['scroll']
+down(1100, y(16, sc)); time.sleep(2.5); check('not at 2.5 s', drain(priv) == b''); time.sleep(0.8); up(); check('Turn off', drain(priv) == b'poweroff\n')
+# RESTART: saves only what changed, then asks for the restart, and takes no more touches.
+tap(*MENU); hold(MENU); tap(NEXT, y(RMX)); down(1100, 750); time.sleep(2.2); up()
+check('restart', drain(priv) == b'restart\n' and state()['open'] == 2)
+check('saved', os.path.exists(conf) and open(conf).read().splitlines()[1:] == ['RX3_RMX=0'])
+tap(*MENU); check('waits for the restart', state()['open'] == 2)
+p.stdin.close(); p.wait(5)
+print('test-touch-settings: ok' if not fails else '%d check(s) failed (log: %s/log)' % (fails, ROOT)); sys.exit(fails > 0)

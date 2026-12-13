@@ -7,6 +7,8 @@ R=$RX3_ROOT; H=$RX3_HOME; U=$RX3_USER
 LOG=$RX3_LOGDIR/rx3-player.log
 mkdir -p $RX3_LOGDIR && chown $RX3_USER: $RX3_LOGDIR   # /run is emptied at boot (install.sh also adds a tmpfiles rule)
 if pgrep -x rbp-pi >/dev/null; then echo "RX3 player already running"; exit 0; fi
+# The last run's log is kept next to the new one: after a crash and the watchdog's restart, it is the one that tells why.
+[ ! -s $LOG ] || mv -f $LOG ${LOG%.log}.prev.log
 
 # --- host preparation ---------------------------------------------------------
 # The console on tty1 (Raspberry Pi OS autologins a shell there) keeps blinking its text cursor on the same
@@ -120,7 +122,9 @@ elif [ ! -x $RX3_BINDIR/rx3-fb-present ]; then
   echo "rx3-fb-present is missing from $RX3_BINDIR: run ./install.sh to build it."
 else
   echo "display: $RX3_FB ($(cat /sys/class/graphics/$(basename $RX3_FB)/name 2>/dev/null) $(cat /sys/class/graphics/$(basename $RX3_FB)/virtual_size 2>/dev/null))${RX3_ROTATE:+ rotate=$RX3_ROTATE}"
-  pgrep -x rx3-fb-present >/dev/null || nohup sudo -u $U env RX3_FB="$RX3_FB" RX3_ROTATE="$RX3_ROTATE" RX3_FIT="$RX3_FIT" RX3_FPS="$RX3_FPS" RX3_FILTER="$RX3_FILTER" RX3_FONT="${RX3_FONT:-}" $RX3_BINDIR/rx3-fb-present $R/dev/fb0 > $RX3_LOGDIR/rx3-present.log 2>&1 < /dev/null &
+  # For the About window of the SETTINGS list: the commit this runs from. Root asks git about the user's own clone.
+  VERSION=$(git -c safe.directory="*" -C "$H" log -1 --date=short --format='%cd (%h)' 2>/dev/null)
+  pgrep -x rx3-fb-present >/dev/null || nohup sudo -u $U env RX3_FB="$RX3_FB" RX3_ROTATE="$RX3_ROTATE" RX3_FIT="$RX3_FIT" RX3_FPS="$RX3_FPS" RX3_FILTER="$RX3_FILTER" RX3_FONT="${RX3_FONT:-}" RX3_VERSION="$VERSION" $RX3_BINDIR/rx3-fb-present $R/dev/fb0 > $RX3_LOGDIR/rx3-present.log 2>&1 < /dev/null &
 fi
 $H/input-hotplug.sh     # touchscreen if present, else USB mouse
 

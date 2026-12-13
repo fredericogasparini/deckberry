@@ -304,6 +304,33 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
 - `pc/run.sh` starts its container with core dumps off. Each crash of the emulated player used to leave a file of about
   1 GB (`qemu_*.core`) in `rootfs/root/pdj`.
 
+## SETTINGS: a list on the player's own screen
+
+- Holding MENU for 0.5 s opens a list, on any screen, with settings that so far were only in `rx3.conf`: whole-BPM tempo,
+  quantize at start, the RMX, jog sensitivity and dead zone, the crossfader curve and the picture
+  filter. The list is in [KEYMAP.md](../KEYMAP.md). The idea of such a screen on the player comes from another project.
+- The player reads its settings when it starts, so changes wait for a restart: a bar offers RESTART (held 2 s, since it
+  stops the sound) and DISCARD. Nothing is saved before RESTART. The choices go to `handoff/rx3-settings.conf`, read
+  after `rx3.conf`. That file is parsed, not run: a damaged line costs that one setting, not the start.
+- The player's SHORTCUT and UTILITY screens open from the list (*Shortcut*, *Firmware settings*). Closing the list over
+  one of them goes back to the decks. **Changed:** SHORTCUT is no longer in the side column, holding BROWSE no
+  longer opens it, and holding MENU opens the list instead of UTILITY.
+- On top of the list: the temperature with NORMAL / WARM / HOT (the status badge's limits), CPU and RAM in use. They are
+  read only while the list is open. In the PC emulator they are the PC's own.
+- *About* in the list opens a window: the logo, the author, the project's address (also as a QR code), the deckberry and
+  firmware versions, the controller, the network address and the time since power-on. `pc/make-about-art.py` writes the
+  logo and the QR code into `handoff/logo/about-art.h`.
+- *Save logs to USB* (`handoff/rx3-save-logs.sh`): the logs, the settings files, the journal since power-on and a summary
+  of the system go into a new folder on the stick, which is made writable only for that. Until now nothing here wrote to a
+  stick. Each log is cut to its last 5 MB. The files name the tracks played and the Pi's network devices.
+- The player's log of the run before is kept as `rx3-player.prev.log`: a crash was wiped by the restart after it.
+- Fixed: `RX3_XFADER_CURVE` in `rx3.conf` never reached the controller bridge on the Pi, so SMART FADER always used curve 2.
+- Turn off (held 3 s) is in the list; the POWER OFF button on the UTILITY screen is gone.
+- Rotation, touch calibration and the display type are left out on purpose: a mistake there could leave no screen to undo it on.
+- PC emulator: RESTART works there too, and `run.sh` says so when the PC cannot run ARM programs (`qemu-user-binfmt`).
+  However `run.sh` ends (terminal closed, killed, edited while it runs), the player now stops with it, and a second one no
+  longer starts next to the first.
+
 ## The player's log is written at once
 
 - `rx3-start.sh` sent the player's output through `head -c`, which writes to a file only in blocks of 4 KB. The start-up
@@ -336,7 +363,7 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
 
 - The 1024x600 HDMI panel: EDID, `RX3_DISPLAY=hdmi` and the USB touch axes.
 - The presenter's CPU at 60 fps with the default bilinear filter.
-- POWER OFF, and EJECT with a real stick (holding it, then removing it).
+- SETTINGS (restart, turn off), and EJECT with a real stick (holding it, then removing it).
 - The new controller combos and the VINYL / SLIP / Q buttons with the real firmware timing.
 - `install-rx3.sh` with `--fit fit`.
 - The CPU saving of the 16 bpp firmware depth.

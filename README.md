@@ -107,6 +107,8 @@ limits the CPU clock while the player runs. `handoff/install.sh desktop` gives t
 
 Settings go in `handoff/rx3.conf`, a shell file read by every script. The file is per machine, so it is not in git.
 The installer's display options go in `handoff/rx3-display.conf`, which overrides `rx3.conf`.
+Seven of them can be changed on the player itself, in the SETTINGS list that holding MENU opens ([KEYMAP.md](KEYMAP.md)). It
+saves them in `handoff/rx3-settings.conf`, which overrides both; delete that file to go back to `rx3.conf`.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -125,7 +127,7 @@ The installer's display options go in `handoff/rx3-display.conf`, which override
 | `RX3_BROWSE_BACK` | `1` | The BROWSE knob push in a list of tracks goes back a level (like SHIFT + push). `0` keeps the firmware's push, which opens the track's menu. |
 | `RX3_QUANTIZE` | `on` | QUANTIZE on both decks at start: `on` or `off`. |
 | `RX3_AUTO_RESTART` | `1` | Restarts the player if it stops or its audio stops. |
-| `RX3_LOGDIR` | `/run/rx3` | Where the `rx3-*.log` files go. The default is RAM, so the SD card is not written during a set and the logs are lost on a reboot; `~` keeps them on the card. |
+| `RX3_LOGDIR` | `/run/rx3` | Where the `rx3-*.log` files go. The default is RAM, so the SD card is not written during a set and the logs are lost on a reboot (SETTINGS, *Save logs to USB* copies them to the stick first); `~` keeps them on the card. |
 | `RX3_LOG_MAX_MB` | `20` | `rx3-player.log` stops growing at this size until the next start. `0`: no limit. |
 | `RX3_BRIDGE_LOG` | `0` | `1` logs every MIDI message and key in `rx3-controller.log`, to debug a mapping. |
 | `RX3_CONTROLLER` | detected | Forces a controller profile: `flx4`, `ddj400`, `grv6` or `flx6`. |
@@ -154,9 +156,9 @@ The installer's display options go in `handoff/rx3-display.conf`, which override
 | BROWSE push in a list of tracks | BACK a level |
 | SHIFT + LOAD (deck 2) | Back to the decks from any screen |
 
-On the touch screen: the side column (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU, SHORTCUT; without spare width,
-as at 1280x800, a top bar with the first five and the MENU gear), VINYL / SLIP / Q in
-each deck's title bar, the selected COLOR FX in the deck boxes, EJECT USBn on SOURCE and POWER OFF on UTILITY, and the
+On the touch screen: the side column (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU; without spare width,
+as at 1280x800, a top bar with the same six), VINYL / SLIP / Q in
+each deck's title bar, the selected COLOR FX in the deck boxes, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, SHORTCUT, UTILITY, restart, turn off), and the
 RMX: the BEAT FX tab becomes a remix row (rolls, drum sounds, OVERDUB, KEY).
 
 ## Optional Pi cleanup
@@ -173,6 +175,7 @@ qemu-user. The picture appears in a Python window, which also fakes a touch pane
 and are never installed on the Pi. You need Docker and a recovered firmware tree.
 
 ```bash
+sudo apt install qemu-user-binfmt gcc    # once: lets the PC run ARM programs
 docker build -t rx3-pc pc                # once: the image with the ARM cross compiler and qemu
 sh pc/build-hostbin.sh                   # builds the presenter and touch bridge for the PC
 sh pc/run.sh --size 1024x600 --fit --touch mt

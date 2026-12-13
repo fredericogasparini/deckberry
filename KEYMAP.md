@@ -98,12 +98,32 @@ The controller's lights follow the firmware's own LEDs, with the timing the libr
 - **Firmware touch UI**: every on-screen control of the player itself: source, library, tabs, INFO, SHORTCUT,
   MY SETTINGS, waveform zoom, deck panels.
 - **Side column** **(fork)**, when `RX3_FIT=fit` leaves spare width (1024x600: 64 px): SOURCE, BROWSE, TAG LIST,
-  PLAYLIST, SEARCH, MENU (hold: UTILITY) and SHORTCUT. The button for the current screen is lit in the player's
+  PLAYLIST, SEARCH and MENU (hold: the SETTINGS list). The button for the current screen is lit in the player's
   selection blue.
 - **Top bar** **(fork)**, without spare width (1280x800, or a stretched picture): SOURCE, BROWSE, TAG LIST, PLAYLIST,
-  SEARCH and the MENU gear (hold: UTILITY), at the right of the header between the search field and INFO, in the same place on
+  SEARCH and the MENU gear (hold: the SETTINGS list), at the right of the header between the search field and INFO, in the same place on
   every screen. It covers the recording timers.
-- **BROWSE held 0.5 s** **(fork)** (top bar or side column): SHORTCUT.
+- **SETTINGS** **(fork)**: MENU held for 0.5 s opens this list on any screen, and a tap on MENU or the X closes
+  it; a finger scrolls it. (With the list closed, a tap is the player's own MENU, such as the track filter on the browse
+  screens.) On top it shows the temperature (NORMAL, WARM from 75 °C, HOT from 80 °C, where a Pi 4 slows itself
+  down), and the CPU (all cores together) and memory in use, read once a second. Below are *Shortcut* and *Firmware settings* (the player's own SHORTCUT and UTILITY screens), the settings below, *Restart player* (hold 2 s) and *Turn off* (hold
+  3 s). The music goes on while it is open. A change is marked in blue and waits for a restart: **RESTART** (hold 2 s)
+  saves the changes and restarts the player, which stops the sound for a while; **DISCARD** drops them. Closing the
+  list keeps them waiting; turning off loses them. *Save logs to USB* copies the
+  logs to the stick, into a new folder `deckberry-logs/<date>/`; its button then says SAVED USB1 (or USB2), NO STICK or
+  FAILED. It writes while the player reads, so press it between tracks rather than while one is loading. *About* opens a window with the logo, the
+  project's address (also as a QR code), the deckberry version (date and commit), the firmware version, the controller, the
+  network address and the time since power-on; its X, or a tap beside it, goes back to the list.
+
+  | Setting | Choices | In `rx3.conf` |
+  |---|---|---|
+  | Tempo in whole BPM | OFF, ON | `RX3_TEMPO_WHOLE_BPM` |
+  | Quantize at start | OFF, ON, PLAYER (as the player or the stick has it) | `RX3_QUANTIZE` |
+  | RMX | OFF, ON | `RX3_RMX` |
+  | Jog sensitivity | AUTO, 0.50 to 1.50 | `RX3_JOG_SCALE` |
+  | Jog dead zone | OFF, 3, 5, 8, 12 | `RX3_JOG_DEADZONE` |
+  | Crossfader curve | 1, 2, 3: the one SMART FADER switches on | `RX3_XFADER_CURVE` |
+  | Picture filter | SMOOTH, SHARP, AREA, FAST | `RX3_FILTER` (empty, `area-sharp`, `area`, `nearest`) |
 - **Status badge** **(fork)** at the foot of the side column (without one: a thin strip along the bottom edge), empty
   while all is well: **AUDIO STOP** (the firmware's
   audio stopped), **LOW POWER** (under-voltage), **CPU SLOW** (throttling), **HOT nn C** (amber from 75 °C, red from
@@ -111,7 +131,7 @@ The controller's lights follow the firmware's own LEDs, with the timing the libr
 - **VINYL / SLIP / Q** **(fork)** at the right end of each deck's title bar: the jog mode, SLIP and QUANTIZE for that
   deck, lit from the firmware's own LEDs.
 - **COLOR FX** **(fork)** on the "Bars" row of the DECK 1 / DECK 2 boxes: the selected effect, blue while it is on.
-- **EJECT USBn** **(fork)** on the SOURCE screen (hold 2 s) and **POWER OFF** on the UTILITY screen (hold 3 s).
+- **EJECT USBn** **(fork)** on the SOURCE screen (hold 2 s).
 - **SEARCH without accents** **(fork)**: the firmware's keyboard has no accented letters, so the search ignores
   them: NINO finds NIÑO (`RX3_SEARCH_LATIN=0` turns this off).
 - **Tempo in whole BPM** **(fork)**: the TEMPO fader steps 124.0, 125.0, 126.0... within the deck's range, instead of

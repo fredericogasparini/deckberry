@@ -32,13 +32,13 @@ int main(void){
  CHECK(abs(d.cw*800-d.ch*1280)<=1280/2&&d.nw==0&&d.cx==16);                 /* 32 spare px: centred, no column */
  struct layout e=lay(1024,600,"bogus");CHECK(e.cw==b.cw&&e.cx==b.cx); /* unknown value: stretch */
 
- /* Side column: seven buttons inside the column, evenly spaced, not overlapping, each hit at its centre. */
+ /* Side column: six buttons inside the column, evenly spaced, not overlapping, each hit at its centre. */
  {int x=0,y=0,w=0,h=0,py=-1;
   for(int k=0;k<UI_COL_N;k++){CHECK(ui_col_rect(&c,k,&x,&y,&w,&h));CHECK(x>=c.nx&&x+w<=c.LW&&y>py&&y+h<=c.LH&&w>=40&&h>=40);py=y+h;
    CHECK(ui_col_at(&c,x+w/2,y+h/2)==ui_col_item[k]);}
   printf("button column: %dx%d px buttons\n",w,h);
   CHECK(ui_col_at(&c,100,100)==-1&&!ui_col_rect(&b,0,&x,&y,&w,&h)&&ui_col_at(&b,1000,30)==-1);
-  CHECK(ui_nav_active(SCR_UTILITY,-1)==UI_MENU&&ui_nav_active(SCR_SHORTCUT,-1)==UI_SHORTCUT);}
+  CHECK(ui_nav_active(SCR_UTILITY,-1)==UI_MENU&&ui_nav_active(SCR_SHORTCUT,-1)==UI_MENU);}
  /* In-frame UI geometry (firmware pixels): the top bar (five screens and the MENU gear) sits in the same place on
     every screen, right of the SEARCH screen's search field (ends x ~775) and left of INFO (from x ~1185), in the
     header (browse screens: to y ~50; deck: waveform ticks from y ~55); buttons in order, not overlapping, taller
@@ -59,8 +59,7 @@ int main(void){
   /* The status strip: the bottom rows of the picture, full width, under everything the UI draws. */
   CHECK(UI_STRIP_Y+UI_STRIP_H==FW_H&&UI_STRIP_H>=8&&UI_STRIP_H<=16&&UI_STRIP_Y>DB_Y+DB_H);
   ui_eject_rect(&x,&y,&w,&h);CHECK(ui_item_at(SCR_SOURCE,1,1,x+5,y+5)==UI_EJECT&&ui_item_at(SCR_SOURCE,0,1,x+5,y+5)==-1&&ui_item_at(SCR_DECK,1,1,x+5,y+5)==-1);
-  ui_power_rect(&x,&y,&w,&h);CHECK(ui_item_at(SCR_UTILITY,0,1,x+5,y+5)==UI_POWER&&ui_item_at(SCR_DECK,0,1,x+5,y+5)==-1);
-  {int nx,ny,nw,nh;ui_bar_rect(SCR_UTILITY,0,&nx,&ny,&nw,&nh);CHECK(x+w<=nx&&x>=300);}            /* POWER OFF left of the bar */
+  CHECK(UI_BAR_RIGHT<SET_CLOSE_X-8&&UI_BAR_Y+UI_BAR_H<SET_HEAD_H);                              /* the bar shares the SETTINGS header with its X */
   CHECK(ui_nav_active(SCR_SOURCE,-1)==UI_SOURCE&&ui_nav_active(SCR_SEARCH,UI_PLAYLIST)==UI_SEARCH&&ui_nav_active(SCR_DECK,UI_BROWSE)==-1);
   CHECK(ui_nav_active(SCR_BROWSE,-1)==UI_BROWSE&&ui_nav_active(SCR_BROWSE,UI_PLAYLIST)==UI_PLAYLIST&&ui_nav_active(SCR_BROWSE,UI_SOURCE)==UI_BROWSE);
   CHECK(rx3_screen(0)==SCR_OTHER&&ui_source_row(0)==-1&&ui_row_slot(-1)==0);}

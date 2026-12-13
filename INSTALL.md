@@ -108,10 +108,10 @@ bridge maps touches back with the same geometry.
 - **Stretch** (the default): the picture fills the whole panel.
 - **Fit** (`RX3_FIT=fit`, or `install-rx3.sh --fit fit`): the picture keeps its 16:10 shape. If 48 px or more of width
   are left over, the picture moves to the left edge and the spare width on the right becomes a column of buttons:
-  SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU (hold: UTILITY) and SHORTCUT. On a 1024x600 panel the picture is
+  SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH and MENU (hold: the SETTINGS list). On a 1024x600 panel the picture is
   960x600 and the column 64 px. Without spare width, the first five buttons sit along the top of the picture.
 - Inside the picture, wherever the firmware has drawn the matching screen: VINYL / SLIP / Q in each deck's title bar,
-  the selected COLOR FX in the deck boxes, EJECT USBn on SOURCE (hold 2 s) and POWER OFF on UTILITY (hold 3 s).
+  the selected COLOR FX in the deck boxes, EJECT USBn on SOURCE (hold 2 s) and Turn off in SETTINGS (hold 3 s).
 - Frames are composed off-screen and copied right after the panel's vertical blank, only when the firmware picture
   or a button changed. The firmware tells the player shim when a frame is complete, so nothing samples a half-drawn
   frame.

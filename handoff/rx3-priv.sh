@@ -25,8 +25,15 @@ while read -r cmd arg <&3; do
       printf '%s\n' "$level" > "${devices[0]}"
       ;;
     poweroff)
-      # Only the host touch bridge requests this after a continuous 3-second hold.
-      logger -t rx3 "SOURCE POWER OFF button: shutting down Raspberry Pi"
+      # Only the host touch bridge requests this after a continuous 3-second hold (SETTINGS, Turn off).
+      logger -t rx3 "SETTINGS, Turn off: shutting down the Raspberry Pi"
       systemctl poweroff --no-block ;;
+    logs)
+      # SETTINGS, Save logs to USB. On its own, so an unmount the player asks for does not wait for it.
+      "$H/rx3-save-logs.sh" 3<&- & ;;
+    restart)
+      # The same, after a 2-second hold on RESTART. The restart stops this helper too; rx3-start.sh starts it again.
+      logger -t rx3 "SETTINGS: restarting the player"
+      systemctl restart rx3 --no-block ;;
   esac
 done

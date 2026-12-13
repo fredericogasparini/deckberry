@@ -2,8 +2,8 @@
 #define PI_CONTROLS_H
 /* Shared geometry and controls for the presenter (fb-present.c) and the touch bridge (touch-bridge.c).
    The complete 1280x800 firmware picture fills the panel (or, with RX3_FIT=fit, keeps its shape). The touch buttons
-   standing in for the player's hardware the controller lacks (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU, SHORTCUT,
-   USB STOP, power, VINYL / SLIP / QUANTIZE) are drawn into the firmware picture itself, in places the firmware leaves
+   standing in for the player's hardware the controller lacks (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, USB STOP,
+   VINYL / SLIP / QUANTIZE) and MENU, which held opens our SETTINGS list (settings-ui.h), are drawn into the firmware picture itself, in places the firmware leaves
    empty (the in-frame UI below), or in a side column where the panel has spare width. Everything else lives on the
    flx4 or on the firmware's own touch UI. */
 /* Override at build time: gcc -DRX3_ROOT_PATH='"/home/you/rx3-rootfs"' ... (install.sh does this). */
@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include "settings-ui.h"
 #define UI_STATE RX3_ROOT_PATH "/dev/rx3-ui-state"
 #define UI_CONTROL RX3_ROOT_PATH "/dev/rx3-control"
 #define FW_W 1280
@@ -20,10 +21,14 @@
 struct command {int key,operation,channel,value;float analog;int extra;};
 /* Shared between the touch bridge (writes) and the presenter (draws), in the file UI_STATE. Either one sets it up
    when the magic does not match (a new or an older layout). pressed: bit per UI item (UI_*) under a finger;
-   cursor_*: the mouse pointer (touch-bridge --mouse); hold_progress: 0-100 of the hold on EJECT or POWER OFF;
-   ui_nav: the last of BROWSE, TAG LIST, PLAYLIST tapped (or -1). */
-#define UI_STATE_MAGIC 0x52583333
-struct ui_state {unsigned magic,pressed;int cursor_x,cursor_y,cursor_visible;unsigned hold_progress;int ui_nav;};
+   cursor_*: the mouse pointer (touch-bridge --mouse); hold_progress: 0-100 of the hold on EJECT or on a SETTINGS
+   button; ui_nav: the last of BROWSE, TAG LIST, PLAYLIST tapped (or -1). set_*: the SETTINGS screen (settings-ui.h):
+   set_open 0 closed, 1 open, 2 restarting the player, 3 About over the list; set_scroll; set_changed: a bit per item with a pending change;
+   set_zone, set_item: what is under the finger (SZ_*); set_text: each choice as shown. */
+#define UI_STATE_MAGIC 0x52583334
+struct ui_state {unsigned magic,pressed;int cursor_x,cursor_y,cursor_visible;unsigned hold_progress;int ui_nav;
+ int set_open,set_scroll;unsigned set_changed;int set_zone,set_item;char set_text[SET_MAX][SET_TEXT];};
+#define UI_STATE_INIT ((struct ui_state){.magic=UI_STATE_MAGIC,.ui_nav=-1,.set_item=-1})
 struct layout {int W,H,rot,LW,LH,cx,cy,cw,ch,nx,nw;double s,sx,sy;};   /* nx,nw: the side button column (nw 0: none) */
 static struct layout make_layout(int W,int H,int rot){
  struct layout L;L.W=W;L.H=H;L.rot=rot;
@@ -78,16 +83,15 @@ static int rx3_deck_screen_visible(const unsigned char *fb){
    The presenter draws these into its copy of the firmware frame before scaling (so they scale with the picture, in
    the player's own flat style), and the touch bridge takes the touches on them instead of passing them to the firmware.
    Geometry in firmware pixels. Which screen is up comes from the frame's own pixels (measured on firmware 1.19):
-   - top bar: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH and the MENU gear (as in the side column: held, UTILITY) as icons, in the same place
+   - top bar: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH and the MENU gear (held: SETTINGS) as icons, in the same place
      on every screen: the right of the header, from just right of the SEARCH screen's search field (ends at x ~775)
      to just left of INFO (x ~1185), over the result count, the AND filter and the recording timers, which the
      buttons cover; the button of the screen that is up has the player's selection blue.
    - EJECT: SOURCE screen, under MY SETTINGS MENU, for the highlighted stick; held 2 s like the player's USB STOP.
-   - POWER OFF: UTILITY screen header; held 3 s, then the Pi shuts down cleanly.
    - VINYL / SLIP / Q: each deck's title bar on the deck screen (below).
    With a side column (layout nw > 0) the top-bar buttons live there instead of in the header. */
 enum {SCR_OTHER,SCR_DECK,SCR_BROWSE,SCR_SEARCH,SCR_SOURCE,SCR_UTILITY,SCR_SHORTCUT};
-enum {UI_SOURCE,UI_BROWSE,UI_TAGLIST,UI_PLAYLIST,UI_SEARCH,UI_NAV,UI_EJECT=UI_NAV,UI_POWER,UI_MENU,UI_SHORTCUT,UI_ITEMS};
+enum {UI_SOURCE,UI_BROWSE,UI_TAGLIST,UI_PLAYLIST,UI_SEARCH,UI_NAV,UI_EJECT=UI_NAV,UI_MENU,UI_ITEMS};
 static const int ui_nav_key[UI_NAV]={0x201,0x202,0x203,0x204,0x205};
 #define UI_BAR_N 6
 static const int ui_bar_item[UI_BAR_N]={UI_SOURCE,UI_BROWSE,UI_TAGLIST,UI_PLAYLIST,UI_SEARCH,UI_MENU};
@@ -101,7 +105,6 @@ static const int ui_bar_item[UI_BAR_N]={UI_SOURCE,UI_BROWSE,UI_TAGLIST,UI_PLAYLI
 #define UI_STRIP_H 12
 #define UI_STRIP_Y (FW_H-UI_STRIP_H)
 #define UI_EJECT_HOLD_MS 2000
-#define UI_POWER_HOLD_MS 3000
 static const unsigned char *ui_px(const unsigned char *fb,int x,int y){return fb+((size_t)y*FW_W+x)*4;}
 static int ui_grey(const unsigned char *p,int v,int tol){return abs(p[0]-v)<=tol&&abs(p[1]-v)<=tol&&abs(p[2]-v)<=tol;}
 static int ui_count(const unsigned char *fb,int x0,int y0,int x1,int y1,int white){
@@ -160,8 +163,7 @@ static int ui_nav_active(int screen,int last){
  if(screen==SCR_SOURCE)return UI_SOURCE;
  if(screen==SCR_SEARCH)return UI_SEARCH;
  if(screen==SCR_BROWSE)return last==UI_TAGLIST||last==UI_PLAYLIST?last:UI_BROWSE;
- if(screen==SCR_UTILITY)return UI_MENU;
- if(screen==SCR_SHORTCUT)return UI_SHORTCUT;
+ if(screen==SCR_UTILITY||screen==SCR_SHORTCUT)return UI_MENU;   /* both open from the SETTINGS list */
  return -1;
 }
 /* SOURCE screen: device rows of 92 px from y 100; the highlighted one is the selection blue (0,125,231). Returns the
@@ -180,24 +182,20 @@ static int ui_row_slot(int row){
  return 0;
 }
 static void ui_eject_rect(int *x,int *y,int *w,int *h){*x=756;*y=604;*w=504;*h=60;}
-/* POWER OFF: UTILITY header, left of the top bar. */
-static void ui_power_rect(int *x,int *y,int *w,int *h){*w=230;*x=UI_BAR_LEFT-8-*w;*y=UI_BAR_Y;*h=UI_BAR_H;}
 /* The in-frame item at a firmware point on a screen (UI_*), or -1. eject_slot: the stick EJECT acts on (0 = none);
    bar: 0 when the side column carries the top-bar buttons instead. */
 static int ui_item_at(int screen,int eject_slot,int bar,int fx,int fy){
  int x,y,w,h;
  if(bar)for(int k=0;k<UI_BAR_N;k++)if(ui_bar_rect(screen,k,&x,&y,&w,&h)&&fx>=x&&fx<x+w&&fy>=y&&fy<y+h)return ui_bar_item[k];
  if(screen==SCR_SOURCE&&eject_slot){ui_eject_rect(&x,&y,&w,&h);if(fx>=x&&fx<x+w&&fy>=y&&fy<y+h)return UI_EJECT;}
- if(screen==SCR_UTILITY){ui_power_rect(&x,&y,&w,&h);if(fx>=x&&fx<x+w&&fy>=y&&fy<y+h)return UI_POWER;}
  return -1;
 }
 /* ---- Side column: where the panel has spare width (layout nw > 0), the buttons stand in a column right of the
-   picture, drawn by the presenter at the panel's resolution: the top bar's five plus MENU (held: UTILITY, the
-   firmware times it) and SHORTCUT. Same style and selection blue as the in-frame UI. Logical pixels. Under them, a
+   picture, drawn by the presenter at the panel's resolution: the top bar's six. Same style and selection blue as the in-frame UI. Logical pixels. Under them, a
    shorter slot for the status badge (fb-present.c), empty while all is well; it is always reserved so the buttons
    never move. */
-#define UI_COL_N 7
-static const int ui_col_item[UI_COL_N]={UI_SOURCE,UI_BROWSE,UI_TAGLIST,UI_PLAYLIST,UI_SEARCH,UI_MENU,UI_SHORTCUT};
+#define UI_COL_N 6
+static const int ui_col_item[UI_COL_N]={UI_SOURCE,UI_BROWSE,UI_TAGLIST,UI_PLAYLIST,UI_SEARCH,UI_MENU};
 /* Button width and height, status slot height and the gap: even spacing, top and bottom included. */
 static void ui_col_metrics(const struct layout *L,int *bw,int *bh,int *sh,int *gap){
  *bw=L->nw-14;if(*bw>56)*bw=56;*bh=L->LH*62/600;if(*bh>*bw*5/4+8)*bh=*bw*5/4+8;

@@ -52,13 +52,15 @@ PAD FX2. The original plan:
 | Reproduce the audio crash loop | `BeatSync::checkPrecision` null read; find the trigger (deck states, sync/master changes) and avoid it | L |
 | ~~SD card wear and power loss~~ | Done in the fork, the light way (no read-only system, no new partition): logs in RAM (`/run/rx3`), the journal in RAM, a quiet bridge log and a capped player log. During a set the SD is written only for the player's settings and the sticks' cue/analysis edits | S |
 | USB edge cases | Sticks without an exported library, exFAT, very large libraries, removal during load | M |
-| ~~Wi-Fi~~ | **Dropped** | — |
+| **Wi-Fi screen** | In the SETTINGS list: pick a network and type its password on the panel. Wanted since 2026-12-13 (dropped before that) | M |
+| **Update from the player** | Once the Pi is online: a button in SETTINGS that updates deckberry, with a way back if the new version does not start | M |
 
 ## Phase 4 — Player features not yet exercised
 
 | Item | Why | Effort |
 |---|---|---|
-| Recording | The REC tab is there; where does the firmware write, and can it reach a stick through the overlay? *Kept for some day.* | M |
+| Recording | The REC tab is there; where does the firmware write, and can it reach a stick through the overlay? The wish (2026-12-13): record the set. | M |
+| **Bluetooth screen** | In the SETTINGS list: the devices around, to connect a speaker (audio) or a controller (MIDI). Bluetooth sound arrives late, so a speaker is for listening, not for mixing by; to find out: the delay of MIDI, and whether a speaker can play next to the controller's sound card | L |
 | ~~MIC / AUX~~ | **Dropped** | — |
 | ~~Sticks in the newer library format~~ | **Not applicable**: this firmware does not read the newer library format; export the stick in the classic format (`export.pdb`) | — |
 | ~~Player network link / library software link~~ | **Dropped** | — |

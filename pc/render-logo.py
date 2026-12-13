@@ -4,7 +4,7 @@ assets/logo-banner.svg: the same logo with a black margin around it (PC only).
 
   python3 pc/render-logo.py
 
-Run it after changing the SVG, then commit what it wrote: the Pi only needs python3-pil to use them (handoff/replace-logo.py).
+Run it after changing the SVG, then pc/make-about-art.py (the About window), then commit what it wrote: the Pi only needs python3-pil to use them (handoff/replace-logo.py).
 The logo is drawn on black, centred, as wide as in the firmware's own images: edge to edge in the 492x70 one, and with
 its margins in the 560x92 one. Needs python3-gi, python3-gi-cairo and gir1.2-rsvg-2.0.
 """

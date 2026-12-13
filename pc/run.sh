@@ -30,7 +30,8 @@
 #     (outputs 1/2 and 3/4, as on the Pi). Under emulation it may click and drop out.
 # An flx4 plugged into the PC drives it as on the Pi.
 set -u
-
+# In braces, so the shell reads it all before it starts: an edit to this file then cannot disturb a run in progress.
+{
 HERE=$(cd "$(dirname "$0")" && pwd)
 BASE=$(cd "$HERE/.." && pwd)
 H=$BASE/handoff
@@ -39,11 +40,17 @@ B=$BASE/hostbin
 RUN=$BASE/run
 SIZE=800x480
 FIT=${RX3_FIT:-}
+# What the SETTINGS screen saved, as rx3-env.sh reads it on the Pi. The defaults are rx3-env.sh's too.
+export RX3_SETTINGS=$H/rx3-settings.conf
+export RX3_TEMPO_WHOLE_BPM="${RX3_TEMPO_WHOLE_BPM:-1}" RX3_BROWSE_BACK="${RX3_BROWSE_BACK:-1}" RX3_SEARCH_LATIN="${RX3_SEARCH_LATIN:-1}"
+export RX3_QUANTIZE="${RX3_QUANTIZE:-on}" RX3_RMX="${RX3_RMX:-1}" RX3_JOG_SCALE="${RX3_JOG_SCALE:-}" RX3_JOG_DEADZONE="${RX3_JOG_DEADZONE:-5}" RX3_XFADER_CURVE="${RX3_XFADER_CURVE:-2}"
+. "$H/rx3-settings.sh"; rx3_load_settings "$RX3_SETTINGS"
 TOUCH=${PCFAKE_TOUCH:-st}
 FILTER=${RX3_FILTER:-}
 USB=
 USB_AUTO=1
 SOUND=1
+FILTER_ARG=
 # Container image with qemu-user (pc/Dockerfile: docker build -t rx3-pc pc/). An older image named rbpi4b-build works too.
 IMAGE=${PC_WINDOW_IMAGE:-rx3-pc}
 docker image inspect "$IMAGE" >/dev/null 2>&1 || { docker image inspect rbpi4b-build >/dev/null 2>&1 && IMAGE=rbpi4b-build; }
@@ -58,7 +65,7 @@ while [ $# -gt 0 ]; do
         --fit) FIT=fit; shift ;;
         --stretch) FIT=stretch; shift ;;
         --touch) TOUCH=$2; shift 2 ;;
-        --filter) FILTER=$2; shift 2 ;;
+        --filter) FILTER=$2; FILTER_ARG=$2; shift 2 ;;
         --no-sound) SOUND=0; shift ;;
         -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
         *) die "unknown option $1" ;;
@@ -70,6 +77,8 @@ case $TOUCH in st|mt|mt-swap) ;; *) die "--touch takes st, mt or mt-swap" ;; esa
 [ -x "$R/root/pdj/rbp-pi" ] || die "no chroot at $R (run handoff/build-rootfs.sh first)"
 [ -x "$B/rx3-fb-present" ] && [ -x "$B/rx3-touch-bridge" ] || die "no host helpers in $B"
 docker image inspect "$IMAGE" >/dev/null 2>&1 || die "no docker image $IMAGE"
+# The container runs the player's ARM programs through the PC's own kernel, which has to know qemu-arm.
+[ -e /proc/sys/fs/binfmt_misc/qemu-arm ] || die "this PC cannot run ARM programs yet: sudo apt install qemu-user-binfmt"
 if pgrep -f "aseqdump -p .*" >/dev/null || pgrep -f "midi-bridge.py" >/dev/null; then
     echo "rx3-pc: warning: something else is reading the FLX4 (aseqdump/midi-bridge); the bridge may not get it" >&2
 fi
@@ -82,14 +91,14 @@ fi
 [ -n "$USB" ] && echo "rx3-pc: USB1 = $USB (read-only)" || echo "rx3-pc: no USB stick"
 
 # One player at a time: a second one would share this chroot's FIFOs, LED table and controller with the first.
-pgrep -f '^/usr/bin/qemu-arm /root/pdj/rbp-pi' >/dev/null &&
+pgrep -f '^[^ ]*qemu[^ ]* (/root/pdj/rbp-pi )?/root/pdj/rbp-pi' >/dev/null &&
     die "another emulated player is still running (close its window, or wait a few seconds for it to stop)"
 # The panel the presenter draws on, and the touch FIFO the mouse feeds. The previous run's logs move to run.prev/.
 rm -rf "$RUN.prev"; [ -d "$RUN" ] && mv "$RUN" "$RUN.prev"; mkdir -p "$RUN"
 gcc -O2 -shared -fPIC -DPANEL_W="$W" -DPANEL_H="$HH" -o "$RUN/pcfake.so" "$HERE/pcfake.c" -ldl ||
     die "could not build pcfake.so"
 truncate -s $((W * HH * 4)) "$RUN/panel.fb"
-mkfifo -m 600 "$RUN/touch.fifo"
+mkfifo -m 600 "$RUN/touch.fifo" "$RUN/priv.fifo"
 # mount-rx3.sh sizes the player's screen file for the shim's frame snapshot.
 truncate -s 8196096 "$R/dev/fb0"
 : > "$R/dev/rx3-ui-state"   # the presenter / touch bridge set it up
@@ -117,17 +126,20 @@ fi
 
 NAME=rx3-pc-$$
 PIDS=
+GUARD=
 cleanup() {
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM; trap '' HUP
     [ -n "$PIDS" ] && kill $PIDS 2>/dev/null
     if docker container inspect "$NAME" >/dev/null 2>&1; then
         docker stop -t 10 "$NAME" >/dev/null 2>&1
         docker rm -f "$NAME" >/dev/null 2>&1
     fi
+    [ -n "$GUARD" ] && kill "$GUARD" 2>/dev/null
     echo "rx3-pc: stopped (logs in $RUN)"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+trap 'exit 129' HUP   # the terminal was closed: without this the player would go on unseen
 
 set --
 if [ -n "$USB" ]; then
@@ -159,7 +171,12 @@ DPID=$!
 PIDS="$DPID"
 
 export RX3_HOME="$H" RX3_ROOT="$R" RX3_USERHOME="$BASE" RX3_ALLOW_SYSTEM_USER=1
-export RX3_FB="$RUN/panel.fb" RX3_ROTATE=0 RX3_FIT="$FIT" RX3_FILTER="$FILTER" PCFAKE_TOUCH="$TOUCH"
+export RX3_VERSION="$(git -C "$BASE" log -1 --date=short --format='%cd (%h)' 2>/dev/null)"   # for its About window
+# The SETTINGS list shows the temperature; a PC's CPU sensor is not where a Pi's is.
+for d in /sys/class/hwmon/hwmon*; do
+    case $(cat "$d/name" 2>/dev/null) in k10temp|coretemp) export RX3_TEMP_FILE="$d/temp1_input" ;; esac
+done
+export RX3_PRIV="$RUN/priv.fifo" RX3_FB="$RUN/panel.fb" RX3_ROTATE=0 RX3_FIT="$FIT" RX3_FILTER="$FILTER" PCFAKE_TOUCH="$TOUCH"
 LD_PRELOAD="$RUN/pcfake.so" FAKEFB_PATH="$RUN/panel.fb" \
     "$B/rx3-fb-present" "$R/dev/fb0" "$RUN/panel.fb" >"$RUN/present.log" 2>&1 &
 PIDS="$PIDS $!"
@@ -180,5 +197,35 @@ fi
 ) >"$RUN/controller.log" 2>&1 &
 PIDS="$PIDS $!"
 
-python3 -I "$HERE/viewer.py" "$RUN/panel.fb" "$W" "$HH" "$DPID" "$RUN/touch.fifo"
+python3 -I "$HERE/viewer.py" "$RUN/panel.fb" "$W" "$HH" "$DPID" "$RUN/touch.fifo" &
+VPID=$!
+PIDS="$PIDS $VPID"
+# The Pi's root helper (rx3-priv.sh) for the SETTINGS screen: here "restart" starts all this again, "poweroff" ends it.
+(
+    while read -r what <"$RUN/priv.fifo"; do
+        # "logs": into the stick's folder, if this user may write there.
+        if [ "$what" = logs ]; then RX3_LOGDIR="$RUN" RX3_SAVE_TO="$USB" bash "$H/rx3-save-logs.sh"; continue; fi
+        case $what in restart) : >"$RUN/restart" ;; poweroff) echo "rx3-pc: Turn off: on the Pi this shuts it down" ;; *) continue ;; esac
+        kill "$VPID"; break
+    done
+) &
+PIDS="$PIDS $!"
+# Whatever ends this script without its clean-up (killed, say), the player must not go on unseen.
+setsid sh -c 'trap "" HUP INT; main=$1 name=$2; shift 2
+    while kill -0 "$main" 2>/dev/null; do sleep 1; done
+    kill "$@" 2>/dev/null; docker stop -t 10 "$name" >/dev/null 2>&1' guard $$ "$NAME" $PIDS >/dev/null 2>&1 &
+GUARD=$!
+wait "$VPID"
 echo "rx3-pc: viewer exited with status $?"
+if [ -e "$RUN/restart" ]; then
+    cleanup
+    set -- --size "$SIZE" --touch "$TOUCH"
+    [ -n "$FIT" ] && set -- "$@" "--$FIT"
+    [ -n "$FILTER_ARG" ] && set -- "$@" --filter "$FILTER_ARG"
+    [ "$SOUND" = 0 ] && set -- "$@" --no-sound
+    [ "$USB_AUTO" = 0 ] && { [ -n "$USB" ] && set -- "$@" --usb "$USB" || set -- "$@" --no-usb; }
+    echo "rx3-pc: restarting with the new settings"
+    exec sh "$HERE/run.sh" "$@"
+fi
+exit 0
+}

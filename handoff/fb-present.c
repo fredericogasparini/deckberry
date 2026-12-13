@@ -28,7 +28,11 @@
 #include FT_FREETYPE_H
 #include FT_TRUETYPE_TABLES_H
 #include <signal.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <arpa/inet.h>
 #include "pi-controls.h"
+#include "logo/about-art.h"
 #include "fb-frame.h"
 #include "scale-kernel.h"
 #if defined(__aarch64__) && defined(__ARM_NEON) && !defined(RX3_NO_NEON)
@@ -149,8 +153,9 @@ static int keyboard_visible(void){
  }
  return 1;
 }
+static int set_shown;   /* SETTINGS covers the firmware picture */
 static void recolour_keyboard(void){
- if(!keyboard_visible())return;
+ if(set_shown||!keyboard_visible())return;
  /* Native framebuffer coordinates of the regular QWERTY keycaps only.
     Based on the actual 800x480 screenshot mapped to the firmware's 1280x800 frame.
     Grey 123, CLEAR, SPACE and delete are deliberately excluded. */
@@ -216,6 +221,7 @@ static double seg_d(double u,double v,double x0,double y0,double x1,double y1){
 static int in_rect(double u,double v,double x0,double y0,double x1,double y1){return u>=x0&&u<=x1&&v>=y0&&v<=y1;}
 static int rect_line(double u,double v,double x0,double y0,double x1,double y1,double r){
  return seg_d(u,v,x0,y0,x1,y0)<r||seg_d(u,v,x1,y0,x1,y1)<r||seg_d(u,v,x1,y1,x0,y1)<r||seg_d(u,v,x0,y1,x0,y0)<r;}
+enum {IC_PREV=UI_ITEMS,IC_NEXT,IC_CLOSE};
 static int icon_hit(int kind,double u,double v){
  const double r=1.1;   /* half the stroke */
  switch(kind){
@@ -235,10 +241,10 @@ static int icon_hit(int kind,double u,double v){
  case UI_MENU: {    /* a gear: eight teeth on a ring */
   double d=sqrt(u*u+v*v),a=atan2(v,u),t=fmod(a+M_PI/8+4*M_PI,M_PI/4);
   return d>=3.6&&(d<=8.2||(d<=11&&t>M_PI/16&&t<3*M_PI/16));}
- case UI_SHORTCUT: { /* a lightning bolt */
-  static const double P[6][2]={{3,-12},{-7,2},{-0.5,2},{-3,12},{7,-2},{0.5,-2}};int in=0;
-  for(int i=0,j=5;i<6;j=i++)if(((P[i][1]>v)!=(P[j][1]>v))&&(u<(P[j][0]-P[i][0])*(v-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))in=!in;
-  return in;}
+  /* For the SETTINGS list: < and > of a choice, the X that closes it. */
+ case IC_PREV:return seg_d(u,v,4,-8,-4,0)<r*1.3||seg_d(u,v,-4,0,4,8)<r*1.3;
+ case IC_NEXT:return seg_d(u,v,-4,-8,4,0)<r*1.3||seg_d(u,v,4,0,-4,8)<r*1.3;
+ case IC_CLOSE:return seg_d(u,v,-8,-8,8,8)<r*1.3||seg_d(u,v,8,-8,-8,8)<r*1.3;
  }
  return 0;
 }
@@ -252,11 +258,11 @@ static void icon_into(uint32_t *dst,int stride,int x,int y,int w,int h,int kind,
 }
 static void fw_icon(int x,int y,int w,int h,int kind,uint32_t ink,uint32_t face){icon_into(comp,FW_W,x,y,w,h,kind,ink,face,h/40.0);}
 static void fw_text(int cx,int cy,const char *s,int cap,uint32_t c){text_into(comp,FW_W,FW_W,FW_H,cx,cy,s,cap,c);}
-/* A held item's progress (EJECT, POWER OFF): blue from the left over the face, then the label again. */
+/* A held item's progress (EJECT, the SETTINGS buttons): blue from the left over the face, then the label again. */
 static void fw_hold(int x,int y,int w,int h,int pct,const char *text,int cap){
  fw_button(x,y,w,h,UI_DOWN,1);if(pct>0)fw_box(x+1,y+1,(w-2)*(pct>100?100:pct)/100,h-2,UI_BLUE);
  fw_text(x+w/2,y+h/2,text,cap,0xffffff);}
-static int ui_scr=-1,ui_slot;static unsigned long long ui_last=~0ull;
+static int ui_scr=-1,ui_slot;static unsigned long long ui_last=~0ull,ui_shown=~0ull;
 static int status_code,status_temp;
 static void strip_draw(void);
 static int band_dirty(int y,int h){for(int k=y;k<y+h;k++)if(rowdirty[k])return 1;return 0;}
@@ -302,6 +308,118 @@ static void cfx_draw(void){
   int bx=62,bw=CFX_ROW_X+CFX_ROW_W-bx;fw_box(bx,y+3,bw,CFX_ROW_H-6,cfx_on?UI_BLUE:0x000000);
   fw_text(bx+bw/2,y+CFX_ROW_H/2,cfx_name,16,0xffffff);}
 }
+/* ---- The SETTINGS list (settings-ui.h), over the whole picture: the touch bridge keeps its state, this draws it. */
+static void fw_text_left(int x,int cy,const char *s,int cap,uint32_t c){fw_text(x+label_get(s,cap)->w/2,cy,s,cap,c);}
+/* The About window. The controller is the USB sound card that also has MIDI, under the name it gives itself. */
+enum {AB_VERSION,AB_FIRMWARE,AB_CONTROLLER,AB_NETWORK,AB_UPTIME,AB_N};
+static char about[AB_N][48];
+static void about_poll(void){
+ FILE *f;char l[160];const char *v=getenv("RX3_VERSION");
+ snprintf(about[AB_VERSION],sizeof about[0],"%s",v&&*v?v:"unknown");strcpy(about[AB_FIRMWARE],"1.19");
+ strcpy(about[AB_CONTROLLER],"not connected");
+ if((f=fopen("/proc/asound/cards","r"))){
+  while(fgets(l,sizeof l,f)){int n;char p[48];char *u=strstr(l,"]: USB-Audio - ");if(!u||sscanf(l,"%d",&n)!=1)continue;
+   snprintf(p,sizeof p,"/proc/asound/card%d/midi0",n);if(access(p,F_OK))continue;
+   u+=15;u[strcspn(u,"\n")]=0;snprintf(about[AB_CONTROLLER],sizeof about[0],"%.40s",u);break;}
+  fclose(f);}
+ strcpy(about[AB_NETWORK],"not connected");
+ struct ifaddrs *all,*a;if(!getifaddrs(&all)){
+  for(a=all;a;a=a->ifa_next)if(a->ifa_addr&&a->ifa_addr->sa_family==AF_INET&&(a->ifa_flags&IFF_RUNNING)&&(a->ifa_name[0]=='e'||a->ifa_name[0]=='w')){   /* eth0, end0, wlan0... */
+   inet_ntop(AF_INET,&((struct sockaddr_in*)a->ifa_addr)->sin_addr,about[AB_NETWORK],sizeof about[0]);break;}
+  freeifaddrs(all);}
+ double up=0;if((f=fopen("/proc/uptime","r"))){if(fscanf(f,"%lf",&up)!=1)up=0;fclose(f);}
+ long m=(long)(up/60);if(m<60)snprintf(about[AB_UPTIME],sizeof about[0],"%ld min",m);else snprintf(about[AB_UPTIME],sizeof about[0],"%ld h %02ld min",m/60,m%60);}
+/* The blocks on top of the list: the SoC's temperature, and the CPU (all cores together) and memory in use. Read once a
+   second and only while the list is open; -1 is "not known", as the CPU is for the first half second. */
+#define TEMP_WARM 75          /* the status badge's limits: from 80 C a Pi 4 slows itself down */
+#define TEMP_HOT 80
+static int meter_temp=-1,meter_cpu=-1,meter_ram=-1;
+static void meters_poll(int open){
+ static int running;static long next;static unsigned long long busy0,total0;
+ if(!open){running=0;return;}
+ long t=now_us();if(running&&t<next)return;
+ FILE *f;int mc=0;const char *p=getenv("RX3_TEMP_FILE");   /* set by the PC emulator: a PC's sensor is elsewhere */
+ meter_temp=-1;if((f=fopen(p&&*p?p:"/sys/class/thermal/thermal_zone0/temp","r"))){if(fscanf(f,"%d",&mc)==1)meter_temp=(mc+500)/1000;fclose(f);}
+ unsigned long long v[8]={0},total=0,busy;
+ if((f=fopen("/proc/stat","r"))){if(fscanf(f,"cpu %llu %llu %llu %llu %llu %llu %llu %llu",v,v+1,v+2,v+3,v+4,v+5,v+6,v+7)!=8)memset(v,0,sizeof v);fclose(f);}
+ for(int i=0;i<8;i++)total+=v[i];busy=total-v[3]-v[4];   /* without idle and waiting for the disk */
+ meter_cpu=running&&total>total0&&busy>=busy0?(int)((busy-busy0)*100/(total-total0)):-1;if(meter_cpu>100)meter_cpu=100;
+ busy0=busy;total0=total;
+ meter_ram=-1;if((f=fopen("/proc/meminfo","r"))){char l[128];long all=0,avail=-1;
+  while(fgets(l,sizeof l,f)){sscanf(l,"MemTotal: %ld",&all);sscanf(l,"MemAvailable: %ld",&avail);}
+  fclose(f);if(all>0&&avail>=0)meter_ram=(int)((all-avail)*100/all);}
+ about_poll();next=t+(running?1000000:500000);running=1;}
+static void meters_draw(int y){
+ static const char *name[3]={"TEMPERATURE","CPU","RAM"};int v[3]={meter_temp,meter_cpu,meter_ram},w=(SET_W-2*SET_GAP)/3,h=SET_METERS_H-SET_GAP;
+ for(int i=0;i<3;i++){int x=SET_X+i*(w+SET_GAP);char t[16];
+  fw_box(x,y,w,h,0x181818);fw_text_left(x+24,y+26,name[i],12,0x9a9a9a);
+  if(v[i]<0)strcpy(t,"--");else snprintf(t,sizeof t,i?"%d%%":"%d \260C",v[i]);   /* 260: the degree sign */
+  fw_text_left(x+24,y+68,t,26,0xffffff);
+  if(i){int bw=w-48;fw_box(x+24,y+h-14,bw,4,0x393c39);if(v[i]>0)fw_box(x+24,y+h-14,bw*v[i]/100,4,UI_BLUE);}
+  else if(v[0]>=0){int hot=v[0]>=TEMP_HOT,warm=v[0]>=TEMP_WARM,pw=130;
+   fw_box(x+w-24-pw,y+46,pw,44,hot?0xc82828:warm?0xe0a000:0x2e7d32);fw_text(x+w-24-pw/2,y+68,hot?"HOT":warm?"WARM":"NORMAL",14,0xffffff);}}}
+static unsigned set_hash(const struct ui_state *st){   /* of all that shows; also wakes the main loop */
+ meters_poll(st->set_open);if(!st->set_open)return 0;
+ unsigned h=2166136261u;const unsigned char *p=(const unsigned char*)&st->set_open,*e=(const unsigned char*)(st+1);
+ while(p<e)h=(h^*p++)*16777619u;
+ for(int i=0;i<AB_N;i++)for(const char *c=about[i];*c;c++)h=(h^(unsigned char)*c)*16777619u;
+ h=(h^st->hold_progress)*16777619u;h=(h^(unsigned)(meter_temp+1)^(unsigned)(meter_cpu+1)<<10^(unsigned)(meter_ram+1)<<20)*16777619u;return h?h:1;}
+/* A button that is held: its own text, or the progress while the finger is on it. */
+static void set_hold_button(int x,int y,int w,int h,int held,int pct,uint32_t face,const char *t,const char *sub){
+ if(held)fw_hold(x,y,w,h,pct,t,16);
+ else{fw_button(x,y,w,h,face,face!=UI_BLUE);fw_text(x+w/2,y+h/2-(sub?9:0),t,16,0xffffff);if(sub)fw_text(x+w/2,y+h/2+16,sub,11,0xffffff);}}
+static void about_draw(const struct ui_state *st){
+ static const char *name[AB_N]={"Version","Player firmware","Controller","Network address","Time since power-on"};
+ int x=ABOUT_X,y=ABOUT_Y,w=ABOUT_W,h=ABOUT_H,mid=x+w/2,qx=x+40,qy=y+214,q=6,qs=(ABOUT_QR_N+8)*q,rx=qx+qs+40,rr=x+w-40;
+ for(int i=0;i<FW_W*FW_H;i++)comp[i]=(comp[i]>>2)&0x3f3f3f;   /* the list, dimmed */
+ fw_box(x-1,y-1,w+2,h+2,UI_EDGE);fw_box(x,y,w,h,0x000000);
+ int lx=mid-ABOUT_LOGO_W/2,n=0;
+ for(const char *c=about_logo;*c;c+=2){int v=(c[0]<='9'?c[0]-'0':c[0]-'a'+10)*17;
+  for(int k=c[1]-'a'+1;k>0;k--,n++)if(v)comp[(size_t)(y+44+n/ABOUT_LOGO_W)*FW_W+lx+n%ABOUT_LOGO_W]=(uint32_t)v*0x010101u;}
+ fw_text(mid,y+146,"by Frederico Gasparini",11,0xffffff);
+ fw_text(mid,y+174,"github.com/fredericogasparini/deckberry",10,0x4aa8ff);
+ fw_box(qx,qy,qs,qs,0xffffff);
+ for(int r=0;r<ABOUT_QR_N;r++)for(int c=0;c<ABOUT_QR_N;c++)if(about_qr[r]>>(ABOUT_QR_N-1-c)&1)fw_box(qx+(c+4)*q,qy+(r+4)*q,q,q,0x000000);
+ for(int i=0;i<AB_N;i++){int cy=qy+22+i*44;
+  if(i)fw_box(rx,cy-22,rr-rx,1,0x313031);
+  fw_text_left(rx,cy,name[i],14,0x9a9a9a);fw_text(rr-label_get(about[i],15)->w/2,cy,about[i],15,0xffffff);}
+ fw_text(mid,y+h-94,"Public source code. A non-commercial hobby project.",10,UI_INK);
+ fw_text(mid,y+h-70,"Based on the work of mikayla-fox and mutlisensor. All credits are in the README.",9,0x9a9a9a);
+ fw_text(mid,y+h-49,"The RMX is under the Mozilla Public License 2.0.",9,0x9a9a9a);
+ fw_text(mid,y+h-28,"Not affiliated with the manufacturer of the player or of the controller.",9,0x9a9a9a);
+ uint32_t face=st->set_zone==SZ_CLOSE?UI_DOWN:UI_FILL;fw_button(ABOUT_CLOSE_X,y+12,SET_CLOSE_W,48,face,1);fw_icon(ABOUT_CLOSE_X+11,y+12,48,48,IC_CLOSE,UI_INK,face);}
+static void settings_draw(const struct ui_state *st){
+ int bar=st->set_changed!=0||st->set_open==2,scroll=set_clamp(st->set_scroll,bar),bottom=set_bottom(bar);
+ fw_box(0,0,FW_W,FW_H,0x000000);
+ for(int i=0;i<SET_N;i++){const struct set_item *s=&set_items[i];int y=set_item_y(i,scroll),h=set_item_h(i),cy=y+h/2,on=st->set_item==i;
+  if(y+h<=SET_HEAD_H||y>=bottom)continue;
+  if(s->kind==SET_METERS){meters_draw(y);continue;}
+  if(s->kind==SET_SECTION){fw_text_left(32,cy+3,s->label,12,0x9a9a9a);continue;}
+  int changed=(st->set_changed>>i)&1,bx=SET_BOX_X,by=y+7,bh=h-15;
+  fw_box(SET_X,y,SET_W,h,s->kind==SET_LINK&&on?UI_DOWN:0x181818);fw_box(SET_X,y+h-1,SET_W,1,0x313031);
+  if(changed)fw_box(SET_X,y,6,h-1,UI_BLUE);
+  fw_text_left(40,cy,s->label,17,UI_INK);
+  if(s->kind==SET_LINK)fw_icon(SET_X+SET_W-60,y+10,48,48,IC_NEXT,UI_INK,on?UI_DOWN:0x181818);
+  else if(s->kind==SET_BUTTON){char t[SET_TEXT];memcpy(t,st->set_text[i],SET_TEXT);t[SET_TEXT-1]=0;
+   fw_button(bx,by,SET_BOX_W,bh,on?UI_DOWN:UI_FILL,1);fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);}
+  else if(s->kind==SET_HOLD)set_hold_button(bx,by,SET_BOX_W,bh,on,st->hold_progress,UI_FILL,s->names[0],0);
+  else{uint32_t edge=changed?UI_BLUE:0x5a5d5a;char t[SET_TEXT];memcpy(t,st->set_text[i],SET_TEXT);t[SET_TEXT-1]=0;
+   fw_box(bx,by,SET_BOX_W,bh,edge);fw_box(bx+1,by+1,SET_BOX_W-2,bh-2,0x000000);
+   for(int k=0;k<2;k++){int down=on&&st->set_zone==(k?SZ_NEXT:SZ_PREV),ix=k?bx+SET_BOX_W-53:bx+1;uint32_t face=down?UI_DOWN:0x000000;
+    if(down)fw_box(ix,by+1,52,bh-2,face);fw_icon(ix+2,by+3,48,48,k?IC_NEXT:IC_PREV,UI_INK,face);}
+   fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);}}
+ /* Where the list is, then what the rows scroll under: the header and the bar. */
+ if(set_scroll_max(bar)){int v=bottom-SET_HEAD_H-8,n=v*v/set_total();fw_box(1262,SET_HEAD_H+4,8,v,0x181818);
+  fw_box(1262,SET_HEAD_H+4+(v-n)*scroll/set_scroll_max(bar),8,n,0x9a9a9a);}
+ fw_box(0,0,FW_W,SET_HEAD_H,0x181818);fw_text_left(32,SET_HEAD_H/2,"SETTINGS",19,0xffffff);
+ {uint32_t face=st->set_zone==SZ_CLOSE&&st->set_open==1?UI_DOWN:UI_FILL;fw_button(SET_CLOSE_X,10,SET_CLOSE_W,48,face,1);fw_icon(SET_CLOSE_X+11,10,48,48,IC_CLOSE,UI_INK,face);}
+ if(!bar)return;
+ fw_box(0,bottom,FW_W,SET_BAR_H,UI_FILL);fw_box(0,bottom,FW_W,3,UI_BLUE);
+ if(st->set_open==2){fw_text(FW_W/2,bottom+SET_BAR_H/2,"Restarting the player...",17,0xffffff);return;}
+ fw_text_left(32,bottom+SET_BAR_H/2,"Restart the player to apply the changes",16,0xffffff);
+ fw_button(SET_DISCARD_X,bottom+16,SET_DISCARD_W,64,st->set_zone==SZ_DISCARD?UI_DOWN:0x181818,1);fw_text(SET_DISCARD_X+SET_DISCARD_W/2,bottom+48,"DISCARD",16,UI_INK);
+ set_hold_button(SET_RESTART_X,bottom+16,SET_RESTART_W,64,st->set_zone==SZ_RESTART,st->hold_progress,UI_BLUE,"RESTART","hold 2 s");
+}
 /* Bands of firmware rows the UI can cover, for redraws when it changes. */
 static void ui_mark(void){
  for(int y=0;y<UI_BAR_Y+UI_BAR_H+2;y++)rowdirty[y]=1;
@@ -315,22 +433,24 @@ static void ui_frame(int took,int all,const struct ui_state *st){
  if(sig!=ui_last||all){ui_mark();cfx_mark();db_mark();ui_last=sig;}
  if(cfx_poll())cfx_mark();
  if(db_poll())db_mark();
- for(int y=0;y<FW_H;y++)if(rowdirty[y])memcpy(comp+(size_t)y*FW_W,prev+(size_t)y*FW_W,FW_W*4);
- int active=ui_nav_active(ui_scr,st->ui_nav),x,y,w,h;
+ /* SETTINGS covers the picture: the player goes on underneath, but only a change in the list is drawn. */
+ {static unsigned last;unsigned now=set_hash(st);if(now||last)memset(rowdirty,now!=last||all||sig!=ui_shown,sizeof rowdirty);
+  last=now;ui_shown=sig;set_shown=now!=0;}
+ if(set_shown){if(rowdirty[0]){settings_draw(st);if(st->set_open==3)about_draw(st);}}
+ else for(int y=0;y<FW_H;y++)if(rowdirty[y])memcpy(comp+(size_t)y*FW_W,prev+(size_t)y*FW_W,FW_W*4);
+ int active=set_shown?UI_MENU:ui_nav_active(ui_scr,st->ui_nav),x,y,w,h;
  /* The bar's backing: the header's own colour (taken right of the bar, left of INFO), so nothing it covers (timers,
     result count) peeks through the gaps between the buttons. Backing and buttons are redrawn together. */
  if(!L.nw&&ui_bar_rect(ui_scr,0,&x,&y,&w,&h)&&band_dirty(UI_BAR_Y-2,UI_BAR_H+4)){
-  fw_box(UI_BAR_LEFT-2,UI_BAR_Y-2,UI_BAR_RIGHT-UI_BAR_LEFT+4,UI_BAR_H+4,prev[2*FW_W+UI_BAR_RIGHT+4]&0xffffff);
+  fw_box(UI_BAR_LEFT-2,UI_BAR_Y-2,UI_BAR_RIGHT-UI_BAR_LEFT+4,UI_BAR_H+4,set_shown?0x181818:prev[2*FW_W+UI_BAR_RIGHT+4]&0xffffff);
   for(int k=0;k<UI_BAR_N;k++){ui_bar_rect(ui_scr,k,&x,&y,&w,&h);
    int i=ui_bar_item[k],down=(st->pressed>>i)&1,on=i==active;uint32_t face=on?UI_BLUE:down?UI_DOWN:UI_FILL;
    fw_button(x,y,w,h,face,!on);fw_icon(x,y,w,h,i,on?0xffffff:UI_INK,face);}}
+ if(set_shown){if(!L.nw)strip_draw();return;}
  if(ui_scr==SCR_SOURCE&&ui_slot){ui_eject_rect(&x,&y,&w,&h);
   if(band_dirty(y,h)){char t[16];snprintf(t,sizeof t,"EJECT USB%d",ui_slot);
    if((st->pressed>>UI_EJECT)&1)fw_hold(x,y,w,h,st->hold_progress,t,15);
    else{fw_button(x,y,w,h,UI_FILL,1);fw_text(x+w/2,y+h/2,t,15,UI_INK);}}}
- if(ui_scr==SCR_UTILITY){ui_power_rect(&x,&y,&w,&h);
-  if(band_dirty(y,h)){if((st->pressed>>UI_POWER)&1)fw_hold(x,y,w,h,st->hold_progress,"POWER OFF",13);
-   else{fw_button(x,y,w,h,UI_FILL,1);fw_text(x+w/2,y+h/2,"POWER OFF",13,UI_INK);}}}
  cfx_draw();
  db_draw();
  if(!L.nw)strip_draw();
@@ -346,7 +466,7 @@ static int status_poll(void){
  long t=now_us();if(t<status_next)return 0;status_next=t+2000000;
  int code=ST_OK,mc=0;
  {FILE *f=fopen("/sys/class/thermal/thermal_zone0/temp","r");if(f){if(fscanf(f,"%d",&mc)!=1)mc=0;fclose(f);}}
- if(mc>=75000)code=mc>=80000?ST_HOT:ST_WARM;
+ if(mc>=TEMP_WARM*1000)code=mc>=TEMP_HOT*1000?ST_HOT:ST_WARM;
  {FILE *f=fopen("/sys/devices/platform/soc/soc:firmware/get_throttled","r");unsigned th=0;
   if(f){if(fscanf(f,"%x",&th)!=1)th=0;fclose(f);}
   if(th&4)code=ST_THROTTLED;if(th&1)code=ST_POWER;}
@@ -386,7 +506,7 @@ static void strip_draw(void){
    button or the status badge changes. Returns 1 when it changed (the caller then refreshes the rows). */
 static int col_draw(const struct ui_state *st){
  static unsigned last=~0u;if(!L.nw)return 0;
- int active=ui_nav_active(ui_scr,st->ui_nav);status_poll();
+ int active=st->set_open?UI_MENU:ui_nav_active(ui_scr,st->ui_nav);status_poll();
  unsigned sig=(unsigned)(active+1)|(st->pressed&0x3ff)<<4|(unsigned)status_code<<14|(unsigned)status_temp<<17;
  if(sig==last)return 0;last=sig;
  for(int k=0;k<UI_COL_N;k++){int x,y,w,h,i=ui_col_item[k];ui_col_rect(&L,k,&x,&y,&w,&h);
@@ -599,7 +719,7 @@ int main(int argc,char**argv){
  chrome=malloc(sizeof(uint32_t)*L.LW*L.LH);canvas=malloc(sizeof(uint32_t)*L.LW*L.LH);if(!back||!chrome||!canvas)return 1;
  int sf=open(UI_STATE,O_RDWR|O_CREAT,0600);if(sf<0||ftruncate(sf,sizeof(struct ui_state)))return 1;
  struct ui_state *state=mmap(0,sizeof(*state),PROT_READ|PROT_WRITE,MAP_SHARED,sf,0);if(state==MAP_FAILED)return 1;
- if(state->magic!=UI_STATE_MAGIC)*state=(struct ui_state){UI_STATE_MAGIC,0,0,0,0,0,-1};
+ if(state->magic!=UI_STATE_MAGIC)*state=UI_STATE_INIT;
  prev=malloc(RX3_FB_BYTES);comp=malloc(RX3_FB_BYTES);outdirty=malloc(L.LH);if(!prev||!comp||!outdirty)return 1;
  static const char *fonts[]={"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf","/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
   "/usr/share/fonts/truetype/freefont/FreeSans.ttf","/usr/share/fonts/truetype/piboto/Piboto-Regular.ttf","/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf",0};
@@ -642,7 +762,7 @@ int main(int argc,char**argv){
   int startup_refresh=refresh_now<startup_until&&refresh_now>=next_startup_refresh;
   if(startup_refresh)next_startup_refresh=refresh_now+2000000L;
   /* The in-frame UI's own inputs: buttons under a finger, a hold's progress, the last top-bar button. */
-  unsigned uistate=state->pressed^(state->hold_progress<<12)^((unsigned)state->ui_nav<<24);
+  unsigned uistate=state->pressed^(state->hold_progress<<12)^((unsigned)state->ui_nav<<24)^set_hash(state);
   int btnchg=uistate!=drawn,moved=curx!=last_curx||cury!=last_cury;
   if(status_poll())btnchg=1;   /* the status badge or strip changes on a still screen too */
   if(!newframe&&!btnchg&&!moved&&!first&&!startup_refresh){

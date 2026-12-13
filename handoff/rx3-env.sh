@@ -25,6 +25,9 @@ RX3_GROUPS="${RX3_GROUPS:-$(printf '%s,%s,%s' "$(rx3_gid_of audio)" "$(rx3_gid_o
 [ -f "$RX3_HOME/rx3.conf" ] && . "$RX3_HOME/rx3.conf"
 # Installer-managed display choices can override the existing rx3.conf defaults.
 [ ! -f "$RX3_HOME/rx3-display.conf" ] || . "$RX3_HOME/rx3-display.conf"
+# The choices made on the player's SETTINGS screen come last, so the screen shows and changes what is in use.
+RX3_SETTINGS="${RX3_SETTINGS:-$RX3_HOME/rx3-settings.conf}"
+. "$RX3_HOME/rx3-settings.sh"; rx3_load_settings "$RX3_SETTINGS"
 RX3_DISPLAY="${RX3_DISPLAY:-auto}"
 RX3_TOUCH_DEVICE="${RX3_TOUCH_DEVICE:-auto}"
 rx3_board(){
@@ -117,6 +120,8 @@ RX3_BRIDGE_LOG="${RX3_BRIDGE_LOG:-0}"
 # shaking the controller rocks the platters, and a rotation only counts once it reaches this many ticks. 0 = off.
 RX3_JOG_SCALE="${RX3_JOG_SCALE:-}"
 RX3_JOG_DEADZONE="${RX3_JOG_DEADZONE:-5}"
+# The curve SMART FADER selects on the crossfader (controller-bridge.py): 1, 2 or 3, as on the player's switch.
+RX3_XFADER_CURVE="${RX3_XFADER_CURVE:-2}"
 # rx3-player.log stops growing at this size (MB) until the next start; the player keeps running. 0: no limit.
 RX3_LOG_MAX_MB="${RX3_LOG_MAX_MB:-20}"
 # The RMX (rmx/README.md): 1 turns the BEAT FX tab into the RMX remix effect (librx3_rmx.so), 0 keeps the player as it
@@ -124,7 +129,7 @@ RX3_LOG_MAX_MB="${RX3_LOG_MAX_MB:-20}"
 # settings (mode, pads...) are read by the library itself and passed through as they are.
 RX3_RMX="${RX3_RMX:-1}"
 RX3_RMX_LEVEL_CC="${RX3_RMX_LEVEL_CC-0x05}"
-export RX3_FB RX3_ROTATE RX3_FIT RX3_TOUCH_SWAP_XY RX3_TOUCH_INVERT_X RX3_TOUCH_INVERT_Y RX3_FPS RX3_FILTER RX3_FW_IDLE_FPS RX3_FW_FPS RX3_CPU_MAX_MHZ RX3_QUANTIZE RX3_AUTO_RESTART RX3_FW_BPP RX3_SEARCH_LATIN RX3_TEMPO_WHOLE_BPM RX3_BROWSE_BACK RX3_BRIDGE_LOG RX3_JOG_SCALE RX3_JOG_DEADZONE RX3_LOG_MAX_MB RX3_RMX RX3_RMX_LEVEL_CC
+export RX3_FB RX3_ROTATE RX3_FIT RX3_TOUCH_SWAP_XY RX3_TOUCH_INVERT_X RX3_TOUCH_INVERT_Y RX3_FPS RX3_FILTER RX3_FW_IDLE_FPS RX3_FW_FPS RX3_CPU_MAX_MHZ RX3_QUANTIZE RX3_AUTO_RESTART RX3_FW_BPP RX3_SEARCH_LATIN RX3_TEMPO_WHOLE_BPM RX3_BROWSE_BACK RX3_BRIDGE_LOG RX3_JOG_SCALE RX3_JOG_DEADZONE RX3_XFADER_CURVE RX3_LOG_MAX_MB RX3_RMX RX3_RMX_LEVEL_CC RX3_SETTINGS
 
 # A clone made with sudo leaves this directory owned by root, which would put the chroot somewhere
 # like /root/rx3-rootfs. Judge that by the account's home directory rather than by uid, because the

@@ -64,12 +64,13 @@ Repeat on Pi 4 with the original DSI screen to check for regressions.
 ## Verification after reboot
 
 Check the picture fills the panel the right way round, and touch at the four corners. With `--fit fit` on a 1024×600
-panel, the side column sits on the right: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU and SHORTCUT. Check that
-each opens its screen and lights; that MENU held opens UTILITY; and that coming back from SOURCE lights the list
+panel, the side column sits on the right: SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH and MENU. Check that
+each opens its screen and lights; that MENU held opens SETTINGS, and its list opens Shortcut and Firmware settings; and that coming back from SOURCE lights the list
 screen you came from. Check the native SEARCH keyboard.
 
 On the deck screen, check VINYL / SLIP / Q on both decks and the COLOR FX box. On SOURCE, hold EJECT for 2 s and
-remove the stick. On UTILITY, POWER OFF must need a continuous 3-second hold and cancel when released early; a
+remove the stick. In SETTINGS, change a value and hold RESTART: the player must
+come back with it. Turn off must need a continuous 3-second hold and cancel when released early; a
 completed hold shuts down the Pi.
 
 Check the controller: BROWSE-knob push from the deck screen (must open the library), rotary scrolling and push to load,
