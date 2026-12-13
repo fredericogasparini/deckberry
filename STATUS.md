@@ -49,7 +49,7 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
   the emulator, where it writes into the stick's folder, and tested on a simulated FAT stick in a container (a file open on
   it, a full stick, no stick). Not on a Pi yet.
 - VINYL / SLIP / Q in each deck's title bar, lit from the firmware's LEDs.
-- The selected COLOR FX in the deck boxes, blue while on.
+- The effects panel on the deck screen: BEAT FX, blue while on, and the selected COLOR FX, blue while on.
 - EJECT USBn on SOURCE (hold 2 s): drawn and timed. Not tried with a real stick
   removal.
 - Multitouch USB panel (type B, 0..4095) and single-touch panels, as faked by the emulator.
@@ -162,6 +162,12 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 
 - 1024x600 HDMI with USB touch: EDID, `--display hdmi` and the touch axes.
 - The presenter's CPU at 60 fps on a Pi 4 with the default bilinear filter (`area-sharp` is sharper, at about 4x the cost).
+- The controller bridge getting every `RX3_*` setting (RMX off, `RX3_CONTROLLER`).
+- `install-rx3.sh --update` rebuilding the player, shim and RMX (`build-player.sh`).
+- The presenter as the `rx3-present` unit: start, restart (the picture stays), stop, and coming back after `kill -SEGV`.
+- Sticks: attached at start-up and on hot-plug (one with an EFI partition too), old `cow-*` folders removed, Save logs.
+- The new RMX row (in the emulator first): the cells draw and answer to touch, the two stacked pairs are easy to hit.
+- The effects panel: the values of every BEAT FX (reverb and pitch show %), and taps on the name, CH and QUANTIZE.
 - SETTINGS: RESTART and Turn off; and EJECT with a real stick.
 - The crossfader sound in THRU and on curve 2, and the level meters next to the library software on the real audio path.
 - `install-rx3.sh` with the fork's `--fit` and `--filter` options.

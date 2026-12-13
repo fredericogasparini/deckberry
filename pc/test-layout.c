@@ -123,5 +123,9 @@ int main(void){
   CHECK(worst>=SK_ONE/3);}
 
  if(fails){fprintf(stderr,"%d check(s) failed\n",fails);return 1;}
+ /* The effects panel: each drawn control answers where the player draws it, the rest of the panel nowhere. */
+ {int tx,ty;CHECK(!fx_touch(FX_X-1,200,&tx,&ty)&&!fx_touch(1180,FX_Y+FX_H,&tx,&ty));
+  CHECK(fx_touch(1180,117,&tx,&ty)&&tx==1180&&ty==118);CHECK(fx_touch(1180,233,&tx,&ty)&&ty==338);
+  CHECK(fx_touch(1180,263,&tx,&ty)&&ty==186);CHECK(fx_touch(1180,334,&tx,&ty)&&ty==-1);}
  puts("test-layout: ok");return 0;
 }

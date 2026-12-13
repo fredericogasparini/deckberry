@@ -23,15 +23,14 @@ static int control;
 static struct ui_state *state;
 static long millis(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1000+t.tv_nsec/1000000;}
 /* The firmware's picture (read only), for which screen is up: the shim's 32-bit snapshot of the last finished frame
-   (fb-frame.h), which stays 32-bit when the firmware draws at 16 bpp; the live picture only with an old shim. */
+   (fb-frame.h), which stays 32-bit when the firmware draws at 16 bpp. */
 static const unsigned char *source_fb=0;
 static int open_source_fb(void){
  int fd=open(RX3_ROOT_PATH "/dev/fb0",O_RDONLY);
  if(fd<0)return 0;
  struct stat st;
- if(fstat(fd,&st)!=0||st.st_size<(off_t)FW_W*FW_H*4){close(fd);return 0;}
- off_t at=st.st_size>=(off_t)RX3_FB_FILE_BYTES?RX3_FB_SNAP:0;
- void *mapped=mmap(0,(size_t)FW_W*FW_H*4,PROT_READ,MAP_SHARED,fd,at);
+ if(fstat(fd,&st)!=0||st.st_size<(off_t)RX3_FB_FILE_BYTES){close(fd);return 0;}
+ void *mapped=mmap(0,(size_t)FW_W*FW_H*4,PROT_READ,MAP_SHARED,fd,RX3_FB_SNAP);
  close(fd);
  if(mapped==MAP_FAILED)return 0;
  source_fb=(const unsigned char *)mapped;
@@ -179,7 +178,8 @@ int main(int argc,char**argv){
  if(!open_source_fb())fprintf(stderr,"touch bridge: cannot read the firmware picture; in-frame buttons off\n");
  int slot=0,source=-1,ux=0,uy=0,release=0,sfinger=-1,sx=0,sy=0,sscroll=0,sdrag=0;struct input_event e;struct pollfd p={in,POLLIN,0};
  for(;;){
-  int ready=poll(&p,1,10);if(ready<0)return 1;
+  int busy=go||logs_until||release||source>=0;for(int i=0;i<10;i++)busy|=fingers[i].active;   /* holds, waits, reports */
+  int ready=poll(&p,1,busy?10:-1);if(ready<0)return 1;
   go_tick();logs_tick();
   if(ready){if(read(in,&e,sizeof(e))!=sizeof(e))break;
    if(mouse){struct finger*f=&fingers[0];
@@ -221,6 +221,8 @@ int main(int argc,char**argv){
      f->region=R_DECKBTN-((dd-1)*DB_N+db);
      command(db_key[db],0,dd,0,0);
      fprintf(stderr,"deck %d %s\n",dd,db_label[db]);
+    }else if(in_picture&&scr==SCR_DECK&&fx_here(source_fb)&&fx_touch(fwx,fwy,&dd,&db)){
+     f->region=-1;if(db>=0&&source<0){source=i;ux=dd;uy=db;}   /* one report position, not following the finger */
     }else if(in_picture&&source<0){source=i;f->region=0;}
     else f->region=-1;
     fprintf(stderr,"touch begin slot=%d logical=%d,%d firmware=%d,%d screen=%d region=%d\n",i,lx,ly,fwx,fwy,scr,f->region);

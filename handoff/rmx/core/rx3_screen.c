@@ -273,14 +273,14 @@ static unsigned int glyph_advance(unsigned int c)
 }
 
 /* Centred in x1..x2, a letter at a time; a letter is drawn whole or not at all. */
-static void brush_text(int x1, int x2, const char *text, unsigned int ink)
+static void brush_text(int x1, int x2, int cy, const char *text, unsigned int ink)
 {
     if (!atlas || !text) return;
     unsigned int width = 0, n = 0;
     while (text[n] && n < 16u) width += glyph_advance((unsigned char)text[n++]);
     int slack = x2 - x1 + 1 - (int)width, pen = x1 + (slack > 0 ? slack >> 1 : 0);
-    int top = RX3_PAD_CTRL_TOP + ((RX3_PAD_CTRL_BOTTOM - RX3_PAD_CTRL_TOP + 1 - (int)glyphs.cell_height) >> 1);
-    ink = ink && glyphs.state_count > 1u ? 1u : 0u;
+    int top = cy - (int)(glyphs.cell_height >> 1);
+    ink = ink < glyphs.state_count ? ink : 0u;
     for (unsigned int i = 0; i < n; i++) {
         unsigned int c = (unsigned char)text[i];
         if (c >= 'a' && c <= 'z') c -= 32u;
@@ -295,28 +295,17 @@ static void brush_text(int x1, int x2, const char *text, unsigned int ink)
     }
 }
 
-#define FRAME_RGB 0x41474du
-static struct rx3_pad_brush brush = { brush_box, brush_text, FRAME_RGB, 0 };
+static const struct rx3_pad_brush brush = { brush_box, brush_text };
 
-/* The row's cells in screen x: from deck 1's first hot cue cell to deck 2's last. */
-static int row_cells(struct rx3_pad_cell *cells)
-{
-    unsigned int count = row->count < RX3_PAD_CELL_MAX ? row->count : RX3_PAD_CELL_MAX;
-    return rx3_pad_solve(row->weights, (int)count, RX3_PAD_SCREEN_ORIGIN, RX3_PAD_SCREEN_SPAN, cells);
-}
+static int row_count(void) { return (int)(row->count < RX3_PAD_CELL_MAX ? row->count : RX3_PAD_CELL_MAX); }
 
 static void paint_half(void *render, const uint8_t *backdrop, unsigned int deck)
 {
-    struct rx3_pad_cell cells[RX3_PAD_CELL_MAX];
-    int count = row_cells(cells);
-    if (count <= 0) return;
     brush_render = render;
     brush_model = backdrop;
     brush_base = (int)deck * RX3_PAD_DECK_STRIDE;
-    brush.face = ground[0];
-    brush_box(cells[0].x1 - RX3_PAD_GROUND_BLEED, RX3_PAD_GROUND_TOP, cells[count - 1].x2 + RX3_PAD_GROUND_BLEED,
-              RX3_PAD_GROUND_BOTTOM, ground[0]);
-    for (int i = 0; i < count; i++) row->paint((unsigned int)i, cells[i].x1, cells[i].x2, &brush);
+    for (int i = 0; i < row_count(); i++)
+        if (row->cells[i].x2 >= row->cells[i].x1) row->paint((unsigned int)i, row->cells[i].x1, row->cells[i].x2, &brush);
 }
 
 /* ---- showing and leaving the row ---- */
@@ -375,6 +364,7 @@ static void *hooked_ctor(void *object, void *notification)
 /* The touch machine's state (row_touch below). */
 static volatile int press_widget = -1;
 static int press_y, last_x;
+static unsigned int press_lower;
 
 static void show_row(void)
 {
@@ -506,22 +496,23 @@ static void hooked_draw_text(void *render, void *text)
    coordinates). A landing in a gap is left to the player. */
 static int row_touch(int x, int y, unsigned int phase)
 {
-    struct rx3_pad_cell cells[RX3_PAD_CELL_MAX];
-    int count = row_cells(cells);
+    const struct rx3_pad_cell *cells = row->cells;
+    int count = row_count();
     if (phase == 1u) {
         int hit = rx3_pad_hit(cells, count, x);
         if (hit < 0) return 0;
         press_widget = hit;
         press_y = y;
+        press_lower = y > (RX3_PAD_TOUCH_TOP + RX3_PAD_TOUCH_BOTTOM) / 2;
         last_x = x;
-        row->slider_set((unsigned int)hit, (unsigned int)rx3_pad_slider_value(cells[hit], x, RX3_PAD_SLIDER_MAX), 0u);
+        row->slider_set((unsigned int)hit, (unsigned int)rx3_pad_slider_value(cells[hit], x, RX3_PAD_SLIDER_MAX), press_lower, 0u);
     } else {
         int w = press_widget;
         if (w < 0 || w >= count) return 1;
         if (row->vertical) row->vertical((unsigned int)w, phase == 2u ? y - press_y : 0);
         if (phase == 2u) last_x = x;
         row->slider_set((unsigned int)w, (unsigned int)rx3_pad_slider_value(cells[w], last_x, RX3_PAD_SLIDER_MAX),
-                        phase == 0u);
+                        press_lower, phase == 0u);
         if (phase == 0u) press_widget = -1;
     }
     __atomic_store_n(&refresh_pending, 1u, __ATOMIC_SEQ_CST);

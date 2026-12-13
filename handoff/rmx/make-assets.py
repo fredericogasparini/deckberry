@@ -7,7 +7,7 @@
                                       player's imagedata.dat) with BEAT FX relettered RMX, as STATUS selected and as
                                       RMX selected
   glyphs.rgb565                       the row's lettering: Liberation Sans at the firmware's caption size, one image per
-                                      character, on two grounds (light ink on black, dark ink on light grey)
+                                      character, on three grounds (light on black, dark on light grey, white on orange)
 
 Needs python3-pil and fonts-liberation.
 """
@@ -66,7 +66,8 @@ def reletter(image):
 CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*<>.:/%#()'
 CELL_HEIGHT, BASELINE, INK_LEFT, KEY = 20, 17, 1, 0xf81f
 GROUNDS = [((0, 0, 0), (255, 255, 255)),               # ink 0: light lettering on the row's dark faces
-           ((0xde, 0xdb, 0xde), (0x28, 0x28, 0x28))]   # ink 1: dark lettering for a bright face
+           ((0xde, 0xdb, 0xde), (0x28, 0x28, 0x28)),   # ink 1: dark lettering for a bright face
+           ((0xf8, 0x70, 0x20), (255, 255, 255))]      # ink 2: white on the player's orange (a lit control)
 
 
 def glyph_atlas(path):

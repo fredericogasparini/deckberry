@@ -76,11 +76,12 @@ Use a separate new checkout, so the old one stays available:
 ```bash
 git clone https://github.com/fredericogasparini/deckberry.git ~/rx3-new
 cd ~/rx3-new
-cp ~/rx3/handoff/rx3.conf ~/rx3/handoff/rx3-display.conf handoff/ 2>/dev/null
+cp ~/rx3/handoff/rx3.conf ~/rx3/handoff/rx3-display.conf ~/rx3/handoff/rx3-settings.conf handoff/ 2>/dev/null
 bash install-rx3.sh --update
 ```
 
-Update mode keeps the existing runtime and firmware settings. It saves the old host binaries, shim, service and
+Update mode keeps the existing runtime and firmware settings, and rebuilds the patched player, shim and RMX inside
+it. It saves the old host binaries, player, shim, RMX, service and
 rule files to a printed `RX3-INSTALL-BACKUP-*` folder. Reboot when ready, and not during a DJ set.
 
 ### Installer options
@@ -158,7 +159,7 @@ saves them in `handoff/rx3-settings.conf`, which overrides both; delete that fil
 
 On the touch screen: the side column (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU; without spare width,
 as at 1280x800, a top bar with the same six), VINYL / SLIP / Q in
-each deck's title bar, the selected COLOR FX in the deck boxes, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, SHORTCUT, UTILITY, restart, turn off), and the
+each deck's title bar, the effects panel (BEAT FX and COLOR FX) on the deck screen, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, SHORTCUT, UTILITY, restart, turn off), and the
 RMX: the BEAT FX tab becomes a remix row (rolls, drum sounds, OVERDUB, KEY).
 
 ## Optional Pi cleanup

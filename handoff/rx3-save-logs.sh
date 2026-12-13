@@ -34,6 +34,7 @@ collect(){                              # into the directory $1; fails if anythi
 }
 save_to(){                              # $1: the top of a stick that can be written
   local d n=1
+  [ ! -L "$1/deckberry-logs" ] || return 1     # a link on the stick would send root's writes elsewhere
   d=$1/deckberry-logs/$(date '+%F_%H%M%S'); while [ -e "$d" ]; do n=$((n + 1)); d=${d%%~*}~$n; done
   mkdir -p "$d" 2>/dev/null && collect "$d" && sync -f "$d" && [ -s "$d/system.txt" ]; }
 

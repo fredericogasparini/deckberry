@@ -37,7 +37,8 @@ card and a 1024x600 HDMI panel with USB touch. User-facing docs: [README.md](REA
 | `handoff/controller-bridge.py`, `controllers.py` | MIDI from the controller → firmware keys; firmware LEDs → controller lights and meters |
 | `handoff/rx3-env.sh`, `rx3_env.py` | Paths and every `RX3_*` setting with its default |
 | `handoff/rx3-start.sh`, `rx3-stop.sh`, `mount-rx3.sh`, `*-hotplug.sh`, `rx3-watchdog.sh` | Start-up, mounts, USB and controller hotplug, watchdog (run by the `rx3` service) |
-| `handoff/build-rootfs.sh` | Builds the chroot from the recovered firmware and compiles `fbshim.so` |
+| `handoff/build-rootfs.sh` | Builds the chroot from the recovered firmware |
+| `handoff/build-player.sh` | Builds the patched player, `fbshim.so` and the RMX into the chroot (new install and update) |
 | `handoff/rx3-save-logs.sh` | SETTINGS, "Save logs to USB": the only script that writes to a stick itself |
 | `handoff/install.sh`, `install-rx3.sh` | Install on the Pi (`install.sh doctor` checks prerequisites) |
 | `handoff/rmx/` | The RMX (MPL-2.0, from the XDJ-RX3 Toolkit): `librx3_rmx.so`, preloaded after `fbshim.so` when `RX3_RMX=1`; `make-assets.py` makes its artwork from `imagedata.dat` at build time. See its README |
@@ -102,10 +103,13 @@ sh pc/fw-depth.sh 16|32                          # switch the built chroot's dra
 gcc -O2 -Wall -Wno-misleading-indentation -Wno-unused-function -o /tmp/test-layout pc/test-layout.c -lm && /tmp/test-layout
 gcc -O2 -Wall -Wno-unused-function -o /tmp/test-settings pc/test-settings.c && /tmp/test-settings
 python3 pc/test-touch-settings.py                # the touch bridge on the SETTINGS list
+python3 pc/test-bridge.py                        # the controller bridge: MIDI in, player keys out
+gcc -O2 -Wall -o /tmp/test-shim pc/test-shim.c && /tmp/test-shim   # handoff/shim-logic.h
+docker run --rm -v "$PWD:/w:ro" -w /w rx3-pc sh -c 'arm-linux-gnueabi-gcc -O2 -w -static -ffunction-sections -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all -o /tmp/t pc/test-rmx.c && qemu-arm /tmp/t'   # the RMX row
 ```
 
-After changing a shim, rebuild `rootfs/lib/fbshim.so` with the `build-rootfs.sh` compiler line (via
-`pc/arm-linux-gnueabi-gcc`). Logs of the last run are in `run/`: `rx3-player.log` (player and shims, including the
+After changing a shim, rebuild it with `PATH="$PWD/pc:$PATH" handoff/build-player.sh` (`RX3_ROOT` pointing at
+`rootfs/`). Logs of the last run are in `run/`: `rx3-player.log` (player and shims, including the
 "RX3 frames" statistics), `present.log`, `touch.log`, `controller.log`, `audio.log`; the run before it is kept in `run.prev/`. The panel is `run/panel.fb` (BGRX at the
 `--size`).
 
@@ -116,6 +120,6 @@ reference (the NEON paths and the search fold were checked this way).
 ## Checks before a commit
 
 - `git status` shows no firmware, key, binary or generated directory.
-- Shell: `bash -n`; Python: `python3 -m py_compile`; C: builds without new warnings; `test-layout` passes.
+- Shell: `bash -n`; Python: `python3 -m py_compile`; C: builds without new warnings; the tests above pass.
 - Behaviour changes were tried in the emulator, and STATUS.md says so (or says it is untested).
 - `docs/CHANGES.md` has an entry; README / KEYMAP / INSTALL updated when a setting or a control changed.

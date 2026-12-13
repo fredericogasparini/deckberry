@@ -6,16 +6,17 @@ library preloaded into the player (`librx3_rmx.so`, after `fbshim.so`), built fo
 ## Using it
 
 - **The BEAT FX tab is RMX.** Tap it and the BEAT FX / X-PAD strip becomes one row of controls:
-  `KEY | H`, the X-PAD (a window of LED dots), `KICK SNARE CLAP H.HAT`, `BPM | OD | X`.
+  the key, `OVERDUB` over `HOLD`, `KICK SNARE` over `CLAP HI HAT`, the tempo (`BPM >`), the X-PAD. What is on is orange.
   STATUS, or any pad-mode key, brings the player's own panels back.
-- **KEY**: drag up or down on it to change the pitch, one semitone per 12 px. A single tap resets it to 0.
-- **X-PAD**: a finger on it rolls the selected sound at its zone's length, 1 beat at the left down to 1/16 at the
-  right (with a loop recorded, it also speeds the loop up); slide to change it, lift to stop. Off while OVERDUB is on.
-  The X-PAD is 65 px tall, the other controls 39 px.
-- **H** latches HOLD. **OD** (OVERDUB) records a one-bar loop of the sounds, **X** clears it.
-- **BPM** opens the second page: `TAP`, then `AUTO /2 - (tempo) + x2` (hold + or - to keep stepping; a tap on the tempo
-  takes the MASTER deck's), `QUANTIZE` (a tap turns it on or off; on, a roll starts on the beat grid and OVERDUB hits
-  snap to it), and `>` back to the first page.
+- **Key** (the figure of a key): drag up or down on it to change the pitch, one semitone per 12 px. A single tap resets
+  it to 0.
+- **X-PAD**: a finger on it rolls the selected sound at its zone's length, 1/8 at the left up to 2/1 (two beats) at the right;
+  slide to change it, lift to stop. Off while OVERDUB is on.
+- **HOLD** latches the roll. **OVERDUB** records a one-bar loop of the sounds, which plays while it is on: turning it
+  off clears the loop. A recorded sound has a small bar under its name.
+- **BPM** opens the second page: `AUTO | TAP`, `QUANTIZE` (a tap turns it on or off; on, a roll starts on the beat grid
+  and OVERDUB hits snap to it), `< RMX` back to the first page, and `/2 - (tempo) + x2` (hold + or - to keep stepping;
+  a tap on the tempo takes the MASTER deck's).
 - **Pads**, while the RMX row is up and the pads are in BEAT LOOP mode: deck 1 pads 1..7 roll at 1/16, 1/8, 1/4,
   1/2, 1, 2 and 4 beats, pad 8 is HOLD; deck 2 pads 1..4 are the sounds, 5 OVERDUB, 6 DELETE (hold it), 8 HOLD.
 - **Level**: the controller's MIC LEVEL knob (`RX3_RMX_LEVEL_CC`). The controller bridge sets the AUX selector to

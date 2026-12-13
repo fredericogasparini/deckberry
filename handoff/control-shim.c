@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <string.h>
+#include "shim-logic.h"
 extern int close(int);
 extern char *program_invocation_short_name;
 extern int pthread_create(unsigned long*,const void*,void *(*)(void*),void*);
@@ -133,7 +134,9 @@ static void watch_audio(void){
 static void put_dec(char *m,int *k,unsigned v,int hex){char d[12];int q=0;do{d[q++]="0123456789abcdef"[v%(hex?16:10)];v/=hex?16:10;}while(v);while(q)m[(*k)++]=d[--q];}
 static void *led_thread(void *unused){
  const unsigned char *mgr=0;int tries;
- for(tries=0;!mgr;tries++){sleep(2);mgr=find_led_manager();if(tries==30&&!mgr){char m[96];int k=0;const char *t="RX3 LEDs: LedManager not found (maps ";while(*t)m[k++]=*t++;
+ for(tries=0;!mgr;tries++){sleep(2);mgr=find_led_manager();
+  if(tries==4&&!mgr){const char w[]="RX3 LEDs: LedManager not found yet after 10 s: no button lights so far\n";write(2,w,sizeof(w)-1);}
+  if(tries==30&&!mgr){char m[96];int k=0;const char *t="RX3 LEDs: LedManager not found (maps ";while(*t)m[k++]=*t++;
    unsigned v[3]={nregions,scanned,hits};for(int j=0;j<3;j++){char d[12];int q=0;unsigned x=v[j];do{d[q++]='0'+x%10;x/=10;}while(x);while(q)m[k++]=d[--q];m[k++]=j<2?'/':')';}
    m[k++]='\n';write(2,m,k);return 0;}}
  {/* Which LedManager, after how many scans: a wrong pick (a stale copy on the heap) would show as a table that never
@@ -166,16 +169,6 @@ static void *setup_thread(void *unused){
  void (*route)(void*,int,int)=(void*)0x50598;
  route(0,0,0);route(0,1,1);
  const char routed[]="RX3 mixer routing: player1->CH1, player2->CH2\n";write(2,routed,sizeof(routed)-1);
- const char *(*keyname)(void*)=(void*)0x37cde4;
- int names=open("/tmp/rx3-keycodes.txt",O_WRONLY|O_CREAT|O_TRUNC,0644);
- if(names>=0){
-  uint32_t key[16]={0};const char *last=0;
-  for(unsigned i=0;i<0x9000;i++){
-   key[2]=i;const char *name=keyname(key);
-   if(name&&name!=last){char hex[6];for(int j=0;j<4;j++)hex[j]="0123456789abcdef"[(i>>(12-j*4))&15];hex[4]=' ';hex[5]=0;write(names,hex,5);write(names,name,strlen(name));write(names,"\n",1);last=name;}
-  }
-  close(names);
- }
  return 0;
 }
 /* Start-up quantize (rx3-start.sh sends key 0xFFFE once the sticks are attached, since a stick's MY SETTINGS can set
@@ -208,7 +201,7 @@ static void *control_thread(void *unused){
  sendkey(manager,0x4405,4,0,0,0.f,0);
  sendkey(manager,0x5020,0,1,0,0.f,0);
  sendkey(manager,0x5020,2,1,0,0.f,0);
- /* Mixer setup and the key-name dump wait for the engine and take several seconds; do them on their own thread so
+ /* Mixer setup waits for the engine and takes several seconds; do it on its own thread so
     the screen accepts SOURCE/BROWSE/touch as soon as it is drawn. Presses made before then queue in the FIFO. */
  unsigned long setup;pthread_create(&setup,0,setup_thread,0);
  unsigned long leds;pthread_create(&leds,0,led_thread,0);
@@ -231,15 +224,6 @@ static void *control_thread(void *unused){
    same and also folds the Latin-1 letters (U+00C0..U+00FF) and Ÿ to their plain capital, one unit for one, so
    typing NINO finds NIÑO and CAFE finds Café. Installed at start-up as a jump at the function's entry, only when
    its first two instructions are the expected ones. RX3_SEARCH_LATIN=0 leaves the firmware's own. */
-static const char latin1_fold[65]=          /* U+00C0..U+00FF; '.' = leave as it is (the multiply and divide signs) */
- "AAAAAAACEEEEIIIIDNOOOOO.OUUUUYTS"
- "AAAAAAACEEEEIIIIDNOOOOO.OUUUUYTY";
-static int shape_folded(uint16_t *dst,const uint16_t *src,unsigned n){
- if(!dst||!src)return 0;
- unsigned i;for(i=0;i<n;i++){unsigned c=src[i];if(!c)break;
-  if(c>='a'&&c<='z')c-=32;else if(c>=0xc0&&c<=0xff&&latin1_fold[c-0xc0]!='.')c=(unsigned char)latin1_fold[c-0xc0];else if(c==0x178)c='Y';
-  dst[i]=(uint16_t)c;}
- return (int)i;}
 extern int mprotect(void*,unsigned long,int);
 static void install_search_fold(void){
  const char *e=getenv("RX3_SEARCH_LATIN");if(e&&*e=='0')return;
@@ -264,21 +248,6 @@ static void install_search_fold(void){
    it is the nearest one. The track's own BPM comes from DjEngineIF::getPlayerBpm(ch, false) at 0x4aca0, in 0.01 BPM
    (true gives the playing BPM; -1 = no beat grid: then the fader works as before). It then calls PlayEngine::setTempoSlider (0x5dd70) on the engine at 0x011497d0, which
    is what the replaced function does once the engine exists. RX3_TEMPO_WHOLE_BPM=0 keeps the firmware's steps. */
-struct tempo_step{int a,b;double c;};
-static int round_int(double x){return x>=0?(int)(x+.5):-(int)(-x+.5);}
-/* The fader position s for the whole BPM nearest to the one s asks for, base = the track's BPM. */
-static float whole_bpm_slider(float s,double base,const struct tempo_step *st){
- double q=st->a*st->c*100,step=st->b/10000.0;   /* q: fader units per firmware step, step: one step as a fraction */
- int kmax=(int)(q+1e-6),k=(int)(s*q);
- int n=round_int(base*(1+k*step));
- double hi=base*(1+kmax*step),lo=base*(1-kmax*step);
- if(n>hi)n=(int)hi;
- if(n<lo){n=(int)lo;if(n<lo)n++;}
- k=round_int((n/base-1)/step);
- if(k>kmax)k=kmax;
- if(k<-kmax)k=-kmax;
- return k==kmax?1.f:k==-kmax?-1.f:k?(float)((k+(k>0?.5:-.5))/q):0.f;   /* mid-step, so trunc() lands on k */
-}
 static int set_tempo_whole(void *engine_if,int ch,float s){
  char *pe=*(char**)0x011497d0;if(!pe)return 0;   /* PlayEngine: created at start-up, long before a fader move */
  char **players=*(char***)(pe+12),**end=*(char***)(pe+16);

@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* RMX: a remix effect on the MASTER output (firmware 1.19).
  *
- * Four built-in sounds (KICK SNARE CLAP H.HAT), a roll that repeats the selected sound at a note value of the music's
+ * Four built-in sounds (KICK SNARE CLAP HI HAT), a roll that repeats the selected sound at a note value of the music's
  * tempo, OVERDUB (a one-bar loop the sounds are written into, rx3_rmx_layers.h), HOLD, a pitch (KEY) and a second page
  * for the tempo (TAP, AUTO, by hand) and QUANTIZE. Everything is mixed into the master bus before the master BEAT FX,
  * so the effect hears it. The tempo comes from the music itself (rx3_rmx_onset.h), helped by the MASTER deck's BPM.
  *
  * It is played from
- *   - the touch screen: the BEAT FX tab is RMX (core/rx3_screen.c); one row: KEY | H, the X-PAD (a window of LED dots,
- *     rx3_rmx_dots.h), the four sounds, BPM | OD | X;
+ *   - the touch screen: the BEAT FX tab is RMX (core/rx3_screen.c); one row: KEY, OVERDUB over HOLD, the four sounds
+ *     (two over two), BPM, the X-PAD;
  *   - the pads, while the RMX window is up, in BEAT LOOP mode (configurable): deck 1 pads 1..7 roll at
  *     1/16 1/8 1/4 1/2 1 2 4 beats, pad 8 HOLD; deck 2 pads 1..4 the sounds, 5 OVERDUB, 6 DELETE (held), 8 HOLD;
  *   - the AUX selector and knob (mode aux, the default): PORTABLE arms the RMX and the AUX knob is its level (taken from
@@ -32,7 +32,6 @@
 #include "rx3_rmx_tempo.h"
 #include "rx3_rmx_onset.h"
 #include "rx3_rmx_state.h"
-#include "rx3_rmx_dots.h"
 #include "rx3_rmx_layers.h"
 
 #define RMX_KEY_AUX_SWITCH 0x4409u
@@ -100,10 +99,7 @@ static volatile unsigned int rmx_sound_level_milli;   /* 0..1000: the AUX knob, 
 /* Published to the audio thread and to the lights, the screen and the log. */
 static volatile unsigned int rmx_armed, rmx_hold, rmx_loop_frames, rmx_gain_milli;
 static volatile unsigned int rmx_pub_roll, rmx_pub_hold, rmx_pub_length, rmx_pub_touch;
-static volatile unsigned int rmx_rate_milli = 1000u;   /* speed of the recorded loop, set by the dot matrix zone: 1000 .. 4000 */
 /* With a loop recorded the zones 1 1/2 1/4 1/8 1/16 set its speed: the finer the division, the faster the whole line. */
-static const unsigned short rmx_zone_rate[5] = {1000u, 1500u, 2000u, 3000u, 4000u};
-static volatile unsigned int rmx_matrix_down;          /* a finger is on the dot matrix (the pitch is live) */
 /* KEY: the pitch of the sounds, -12 .. +12 semitones (a drag on the KEY cell; a tap puts it back to 0). */
 static volatile int rmx_key_semi;
 static volatile unsigned int rmx_native_valid;     /* the firmware's ROLL label place is known */
@@ -114,7 +110,7 @@ static struct rmxn_state rmx_onset_state;     /* the second engine (engine=rmx, 
 /* The sounds and the layers: commands go in through the lock, the audio thread takes them off a ring. */
 static struct rmxy rmx_y;
 static struct rmxy_sound rmx_sounds[RMXY_SOUNDS];
-static volatile unsigned int rmx_muted, rmx_bar_frames, rmx_pub_layers, rmx_pub_gen, rmx_pub_lit, rmx_pub_xy;
+static volatile unsigned int rmx_muted, rmx_bar_frames, rmx_pub_layers, rmx_pub_gen, rmx_pub_lit;
 static volatile unsigned int rmx_pub_overdub, rmx_pub_sounds;
 static volatile unsigned int rmx_selected = 1u;      /* the sound the roll repeats: KICK 0 SNARE 1 CLAP 2 H.HAT 3 */
 static unsigned int rmx_delete_used;
@@ -305,9 +301,9 @@ static void rmx_diag(void)
     rx3_log_number("roll start, wait frames = ", rmx_y.dbg_wait);
 }
 
-/* The roll lengths the five X-PAD zones stand for, left to right: 1 1/2 1/4 1/8 1/16 of a beat. */
-static const unsigned char rmx_zone_length[RMXS_ZONES] = {5u, 3u, 2u, 1u, 0u};   /* 1, 1/2, 1/4, 1/8, 1/16 beat, left to right */
-static const char *const rmx_sound_name[RMXY_SOUNDS] = {"KICK", "SNARE", "CLAP", "H.HAT"};
+/* The roll lengths of the five zones: 2, 1, 1/2, 1/4, 1/8 beat (the row draws them the other way round). */
+static const unsigned char rmx_zone_length[RMXS_ZONES] = {6u, 5u, 3u, 2u, 1u};
+static const char *const rmx_sound_name[RMXY_SOUNDS] = {"KICK", "SNARE", "CLAP", "HI HAT"};
 
 /* Frames of one bar (four beats) at the MASTER tempo, for a new overdub loop. */
 static unsigned int rmx_bar(void)
@@ -347,6 +343,8 @@ static void rmx_apply(void)
             if (rmx_lines < 400u) { rmx_lines++; rx3_log_number("OVERDUB = ", e.arg ? 1u : 0u); }
             if (e.arg) __atomic_store_n(&rmx_bar_frames, rmx_bar(), __ATOMIC_SEQ_CST);
             (void)rmxy_post(&rmx_y, RMXY_C_OVERDUB, e.arg);
+            /* The loop lasts as long as OVERDUB does: turning it off clears every layer. */
+            if (!e.arg) (void)rmxy_post(&rmx_y, RMXY_C_DELETE_ALL, 0u);
             break;
         case RMXS_E_DELETE_PAD:
             if (e.arg < RMXY_SOUNDS) { rmx_delete_used = 1u; (void)rmxy_post(&rmx_y, RMXY_C_DELETE, e.arg); }
@@ -366,7 +364,6 @@ static void rmx_apply(void)
     __atomic_store_n(&rmx_pub_touch, rmx_s.owner[RMXS_ROLL] == RMXS_TOUCH, __ATOMIC_SEQ_CST);
     __atomic_store_n(&rmx_pub_overdub, rmx_s.overdub, __ATOMIC_SEQ_CST);
     __atomic_store_n(&rmx_pub_lit, rmxs_view_of(&rmx_s).lit, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&rmx_pub_xy, (unsigned int)rmx_s.x | (unsigned int)rmx_s.y << 8, __ATOMIC_SEQ_CST);
     __atomic_store_n(&rmx_pub_gen, rmx_s.generation, __ATOMIC_SEQ_CST);
 }
 
@@ -604,45 +601,41 @@ static void rmx_light(unsigned int deck, unsigned int control, struct rx3_light 
 }
 
 /* ---- the screen: one row across the strip ---------------------------------------------------
- * Four widgets, all painted here with the core's brush; the core reports each as a slider (0..1000 across it):
- *   0 KEY | H   KEY (3 parts): drag up or down for the pitch, a tap puts it back to 0; H (2 parts) latches HOLD
- *   1 X-PAD     the LED-dot window; a finger on it rolls at the zone's length (1 1/2 1/4 1/8 1/16 beat, left to
- *               right) and, with a loop recorded, sets its speed; slides change it, the lift stops it
- *   2 SOUNDS    KICK SNARE CLAP H.HAT: a touch selects the sound the roll repeats (and plays and writes it with OVERDUB)
- *   3 FUNCS     BPM | OD | X (8 : 6 : 4): BPM opens the second page, OD (OVERDUB) latches, X clears every layer
+ * Five cells, all painted here with the core's brush; the core reports each as a slider (0..1000 across it):
+ *   0 KEY       drag up or down for the pitch, a tap puts it back to 0
+ *   1 OVERDUB   above, HOLD below: both latch; turning OVERDUB off clears the loop
+ *   2 SOUNDS    KICK SNARE above, CLAP H.HAT below: a touch selects the sound the roll repeats (and plays and writes
+ *               it with OVERDUB)
+ *   3 BPM       the tempo; a tap opens the second page
+ *   4 X-PAD     1/16 1/8 1/4 1/2 1 beat, left to right: a finger rolls at that length, slides change it, the lift stops it
  * Everything reads and writes the shared state (rx3_rmx_state.h) under rmx_lock. */
-enum { RMX_W_HOLD, RMX_W_XPAD, RMX_W_SOUNDS, RMX_W_FUNCS, RMX_W_COUNT };   /* left to right */
+enum { RMX_W_KEY, RMX_W_TOG, RMX_W_SOUNDS, RMX_W_BPM, RMX_W_XPAD, RMX_W_COUNT };
 #define RMX_SLIDER_MAX RX3_PAD_SLIDER_MAX
-/* The left widget is KEY | H in 3 : 2; the right one BPM | OD | X in 8 : 6 : 4 (the painter and the touch alike). */
-#define RMX_HOLD_SUM 5u
-#define RMX_HOLD_KEY_SHARE 3u
-#define RMX_FUNC_SUM 18u
-#define RMX_FUNC_PX(width, share) ((int)((unsigned int)(width) * (unsigned int)(share) / RMX_FUNC_SUM))
-enum { RMX_FUNC_PAGE, RMX_FUNC_OVERDUB, RMX_FUNC_X, RMX_FUNCS };
-static const unsigned char rmx_func_end[RMX_FUNCS] = {8u, 14u, 18u};   /* each button's right edge, in 18ths */
-static const char *const rmx_func_name[RMX_FUNCS] = {"", "OD", "X"};
-static volatile unsigned int rmx_x_down;          /* a finger is on X (it lights while touched) */
-#define RMX_X_RGB 0xd5dadfu                       /* X lit: light grey */
-static const uint32_t rmx_sound_rgb[RMXY_SOUNDS] = {0xe5484du, 0xf5a524u, 0xa37cf0u, 0x35c2e8u};
-#define RMX_HOLD_RGB 0x2e9bffu
-#define RMX_ROLL_RGB 0xff8a1fu
-#define RMX_BPM_RGB 0x4ad6c8u          /* the BPM button and the second page */
+#define RMX_ORANGE 0xf87020u          /* the player's own orange: what is on */
+#define RMX_FACE 0x161716u
+#define RMX_LINE 0x8c8e8cu
+#define RMX_WHITE 0xebebebu
 #define RMX_SEAM_X 640
-#define RMX_DOT_PITCH 7             /* rows of the dot window, in px */
-static int rmx_xpad_dy;                         /* the finger's height on the X-PAD, relative to where it landed */
-/* KEY by touch: a finger landed on the KEY cell (rmx_key_drag), has moved past the slop (rmx_key_dragged: then the lift
-   does not reset the pitch), and the semitones it has applied so far (touch thread, under rmx_lock). */
+/* KEY by touch: a finger landed on KEY (rmx_key_drag), has moved past the slop (rmx_key_dragged: then the lift does not
+   reset the pitch), and the semitones it has applied so far (touch thread, under rmx_lock). */
 #define RMX_KEY_DRAG_PX 12
 #define RMX_KEY_DRAG_SLOP 10
 static volatile unsigned int rmx_key_drag, rmx_key_dragged;
 static int rmx_key_drag_steps;
-static unsigned char rmx_down[RMX_W_COUNT];   /* a finger is down on this widget (landing already seen) */
-/* Shares of the strip (1259 px, gaps of 9), per page. The first: KEY | H 164, the X-PAD 492, the sounds 328,
-   BPM | OD | X 248; the X-PAD carries no lettering, so the seam between the two halves of the screen (x 640) runs through
-   it harmlessly. The second: TAP 164, the tempo buttons 657, QUANTIZE 328, > 82. The core reads the shares at every paint
-   and touch, and paints the whole row each time, so switching them with the page leaves nothing behind. */
-static const unsigned char rmx_page_weights[2][RMX_W_COUNT] = {{2u, 6u, 4u, 3u}, {2u, 8u, 4u, 1u}};
-static unsigned char rmx_weights[RMX_W_COUNT] = {2u, 6u, 4u, 3u};
+static unsigned char rmx_down[RMX_W_COUNT];   /* a finger is down on this cell (landing already seen) */
+/* Where the cells are on the screen, per page. The X-PAD starts past the seam between the screen's halves (x 640), so no
+   lettering is cut. The second page: AUTO | TAP, nothing, QUANTIZE, back, the tempo selector. */
+static const struct rx3_pad_cell rmx_page_cells[2][RMX_W_COUNT] = {
+    {{16, 115}, {138, 261}, {284, 500}, {523, 622}, {645, 1263}},
+    {{16, 261}, {0, -1}, {284, 500}, {523, 622}, {645, 1263}},
+};
+static struct rx3_pad_cell rmx_cells[RMX_W_COUNT] = {{16, 115}, {138, 261}, {284, 500}, {523, 622}, {645, 1263}};
+/* The tempo selector: /2 | - | the tempo | + | x2, as each one's right edge out of RMX_SEL_SUM. */
+#define RMX_SEL_SUM 619u
+#define RMX_SEL_CELLS 5u
+enum { RMX_SEL_HALF, RMX_SEL_DOWN, RMX_SEL_TEMPO, RMX_SEL_UP, RMX_SEL_DOUBLE };
+static const unsigned short rmx_sel_end[RMX_SEL_CELLS] = {112u, 224u, 395u, 507u, 619u};
+static const char *const rmx_sel_name[RMX_SEL_CELLS] = {"/2", "-", "", "+", "x2"};
 
 /* + and - of the tempo held: the button (2 or 4 of the tempo cells, 0 none), when it landed and when it last stepped. */
 static volatile unsigned int rmx_repeat_cell;
@@ -650,27 +643,20 @@ static uint64_t rmx_repeat_since_us, rmx_repeat_last_us;
 #define RMX_REPEAT_DELAY_US 400000u
 #define RMX_REPEAT_EVERY_US 100000u
 
-/* Lock held. The page shown, with its shares of the row. */
+/* Lock held. The page shown, with its cells. */
 static void rmx_set_page(unsigned int page)
 {
-    for (unsigned int w = 0; w < RMX_W_COUNT; w++) rmx_weights[w] = rmx_page_weights[page ? 1 : 0][w];
+    for (unsigned int w = 0; w < RMX_W_COUNT; w++) rmx_cells[w] = rmx_page_cells[page ? 1 : 0][w];
     __atomic_store_n(&rmx_page, page ? 1u : 0u, __ATOMIC_SEQ_CST);
     __atomic_store_n(&rmx_repeat_cell, 0u, __ATOMIC_SEQ_CST);
     rmx_s.generation++;
 }
 
-static unsigned int rmx_zone_of_value(unsigned int value, unsigned int count)
+static unsigned int rmx_sel_of_value(unsigned int value)
 {
-    unsigned int z = value * count / (RMX_SLIDER_MAX + 1u);
-    return z >= count ? count - 1u : z;
-}
-
-/* Which of BPM, OVERDUB, X a position 0..1000 of the cell is on. */
-static unsigned int rmx_func_of_value(unsigned int value)
-{
-    unsigned int slot = value * RMX_FUNC_SUM / (RMX_SLIDER_MAX + 1u), f = 0;
-    while (f + 1u < RMX_FUNCS && slot >= rmx_func_end[f]) f++;
-    return f;
+    unsigned int at = value * RMX_SEL_SUM / (RMX_SLIDER_MAX + 1u), c = 0;
+    while (c + 1u < RMX_SEL_CELLS && at >= rmx_sel_end[c]) c++;
+    return c;
 }
 
 static unsigned int rmx_chip_of_length(unsigned int length)
@@ -684,31 +670,25 @@ static void rmx_touch_up(unsigned int widget)
 {
     if (widget == RMX_W_XPAD) {
         __atomic_store_n(&rmx_repeat_cell, 0u, __ATOMIC_SEQ_CST);     /* + or - of the second page let go */
-        __atomic_store_n(&rmx_matrix_down, 0u, __ATOMIC_SEQ_CST);
         (void)rmxs_release(&rmx_s, RMXS_TOUCH, RMXS_ROLL);
     } else if (widget == RMX_W_SOUNDS && rmx_touch_zone < RMXY_SOUNDS) {
         (void)rmxs_release(&rmx_s, RMXS_TOUCH, rmx_touch_zone);
         rmx_touch_zone = 0xffu;
-    } else if (widget == RMX_W_FUNCS && __atomic_load_n(&rmx_x_down, __ATOMIC_SEQ_CST)) {
-        __atomic_store_n(&rmx_x_down, 0u, __ATOMIC_SEQ_CST);
-        rmx_s.generation++;                       /* repaint: X lets go */
     }
 }
 
 /* ---- the second page: BPM and QUANTIZE ------------------------------------------------------
- * The same four cells of the row, painted and read another way while rmx_page is 1:
- *   cell 0  TAP: four steady taps give the tempo (it becomes the tempo chosen by hand)
- *   cell 1  AUTO | /2 | - | the tempo | + | x2: AUTO = the tempo heard (the deck's exact number); - and + move it by 1 BPM,
- *           and held they repeat (after 0.4 s, ten steps a second); /2 and x2 halve and double it; a tap on the number
- *           takes the MASTER deck's exact tempo
+ * The same row while rmx_page is 1:
+ *   cell 0  AUTO | TAP: AUTO = the tempo heard (the deck's exact number); four steady taps on TAP give the tempo (it
+ *           becomes the tempo chosen by hand)
  *   cell 2  QUANTIZE, a tap turns it on or off. On (the default): a roll's first strike waits for the next step of its own
  *           length on the music's beat grid, the strikes after it stay on that grid, and OVERDUB hits are snapped to it.
  *           Off: the roll starts at the touch and an OVERDUB hit is written where it was struck.
- *   cell 3  > : back to the first page
+ *   cell 3  back to the first page
+ *   cell 4  /2 | - | the tempo | + | x2: - and + move it by 1 BPM, and held they repeat (after 0.4 s, ten steps a
+ *           second); /2 and x2 halve and double it; a tap on the number takes the MASTER deck's exact tempo
  * A tempo chosen by hand is used as it is for the roll, for the OVERDUB bar and for the beat grid (whose phase still comes
  * from the attacks of the music); it stays until AUTO is touched. */
-#define RMX_P2_BPM_CELLS 6u
-static const char *const rmx_p2_bpm_name[RMX_P2_BPM_CELLS] = {"AUTO", "/2", "-", "", "+", "x2"};
 
 /* Lock held. The tempo chosen by hand becomes `bpm100` (0 = AUTO), kept in 40 .. 300 BPM. */
 static void rmx_set_manual(unsigned int bpm100)
@@ -747,17 +727,18 @@ static void rmx_repeat_tick(void)
     rmx_lock_take();
     if (__atomic_load_n(&rmx_repeat_cell, __ATOMIC_SEQ_CST) == cell) {
         rmx_repeat_last_us = now;
-        rmx_tempo_step(cell == 4u);
+        rmx_tempo_step(cell == RMX_SEL_UP);
     }
     rmx_lock_drop();
 }
 
-/* Lock held. A landing on the second page: widget and position 0..1000 inside it. */
+/* Lock held. A landing on the second page: cell and position 0..1000 inside it. */
 static void rmx_page2_touch(unsigned int widget, unsigned int value)
 {
     unsigned int base = rmx_tempo_base();
     switch (widget) {
-    case RMX_W_HOLD: {                                   /* TAP */
+    case RMX_W_KEY: {                                    /* AUTO | TAP */
+        if (value <= RMX_SLIDER_MAX / 2u) { rmx_set_manual(0u); break; }
         /* A millisecond clock for the taps, made of 32-bit differences of the microsecond clock (no 64-bit division: the
            module imports nothing for it). The remainder under a millisecond is carried. */
         static unsigned int tap_last_us, tap_ms, tap_rem;
@@ -770,47 +751,41 @@ static void rmx_page2_touch(unsigned int widget, unsigned int value)
         rmx_s.generation++;
         break;
     }
-    case RMX_W_XPAD:
-        switch (rmx_zone_of_value(value, RMX_P2_BPM_CELLS)) {
-        case 0u: rmx_set_manual(0u); break;
-        case 1u: if (base / 2u >= RMX_BPM_MIN) rmx_set_manual(base / 2u); break;
-        case 2u: case 4u: {
-            unsigned int cell = rmx_zone_of_value(value, RMX_P2_BPM_CELLS);
-            rmx_tempo_step(cell == 4u);
+    case RMX_W_XPAD: {                                   /* the tempo selector */
+        unsigned int cell = rmx_sel_of_value(value);
+        switch (cell) {
+        case RMX_SEL_HALF: if (base / 2u >= RMX_BPM_MIN) rmx_set_manual(base / 2u); break;
+        case RMX_SEL_DOWN: case RMX_SEL_UP:
+            rmx_tempo_step(cell == RMX_SEL_UP);
             rmx_repeat_since_us = rmx_repeat_last_us = RMX_CLOCK_US();
             __atomic_store_n(&rmx_repeat_cell, cell, __ATOMIC_SEQ_CST);
             break;
-        }
-        case 3u: { unsigned int deck = rmx_deck_tempo(); if (deck) rmx_set_manual(deck); break; }
+        case RMX_SEL_TEMPO: { unsigned int deck = rmx_deck_tempo(); if (deck) rmx_set_manual(deck); break; }
         default: if (base * 2u <= RMX_BPM_MAX) rmx_set_manual(base * 2u); break;
         }
         break;
+    }
     case RMX_W_SOUNDS: {
-        (void)value;                                      /* the whole cell: QUANTIZE on / off */
         unsigned int q = __atomic_load_n(&rmx_quant, __ATOMIC_SEQ_CST) == RMXY_Q_OFF ? RMXY_Q_AUTO : RMXY_Q_OFF;
         __atomic_store_n(&rmx_quant, q, __ATOMIC_SEQ_CST);
         if (rmx_lines < 400u) { rmx_lines++; rx3_log_number("QUANTIZE (0 on, 1 off) = ", q); }
         rmx_s.generation++;
         break;
     }
-    case RMX_W_FUNCS: {
-        (void)value;                                      /* the whole cell is >: back to the first page */
-        rmx_set_page(0u);
-        break;
-    }
+    case RMX_W_BPM: rmx_set_page(0u); break;
     default: break;
     }
 }
 
 /* The core calls this on the finger's landing, on every move (committed 0) and on the lift (committed 1). */
-static void rmx_slider_set(unsigned int widget, unsigned int value, unsigned int committed)
+static void rmx_slider_set(unsigned int widget, unsigned int value, unsigned int lower, unsigned int committed)
 {
     if (widget >= RMX_W_COUNT) return;
     rmx_lock_take();
     unsigned int landing = !rmx_down[widget];
     if (committed) {
         rmx_down[widget] = 0u;
-        if (widget == RMX_W_HOLD && __atomic_load_n(&rmx_key_drag, __ATOMIC_SEQ_CST)) {
+        if (widget == RMX_W_KEY && __atomic_load_n(&rmx_key_drag, __ATOMIC_SEQ_CST)) {
             if (!__atomic_load_n(&rmx_key_dragged, __ATOMIC_SEQ_CST) && __atomic_load_n(&rmx_key_semi, __ATOMIC_SEQ_CST)) {
                 /* A tap without a drag puts the pitch back to 0. */
                 __atomic_store_n(&rmx_key_semi, 0, __ATOMIC_SEQ_CST);
@@ -824,36 +799,28 @@ static void rmx_slider_set(unsigned int widget, unsigned int value, unsigned int
     } else if (__atomic_load_n(&rmx_page, __ATOMIC_SEQ_CST)) {
         rmx_down[widget] = 1u;
         if (landing) rmx_page2_touch(widget, value);
-        else if (widget == RMX_W_XPAD && rmx_zone_of_value(value, RMX_P2_BPM_CELLS) != __atomic_load_n(&rmx_repeat_cell, __ATOMIC_SEQ_CST))
+        else if (widget == RMX_W_XPAD && rmx_sel_of_value(value) != __atomic_load_n(&rmx_repeat_cell, __ATOMIC_SEQ_CST))
             __atomic_store_n(&rmx_repeat_cell, 0u, __ATOMIC_SEQ_CST);      /* slid off + or -: the repeat stops */
     } else if (rmx_engaged()) {
         rmx_down[widget] = 1u;
         switch (widget) {
         case RMX_W_XPAD: {
-            /* While OVERDUB is on the X-PAD is off: recording is done with the pads, so the matrix does nothing (no roll,
-               no pitch, no loop speed). The window shows OVERDUB in it. */
+            /* While OVERDUB is on the X-PAD is off: recording is done with the pads. */
             if (rmx_s.overdub) break;
-            unsigned int x = value * 255u / RMX_SLIDER_MAX;
-            int y = 128 - rmx_xpad_dy * 3;
+            /* 1/8 on the left to 2/1 on the right: the zones count from the other end. */
+            unsigned int x = (RMX_SLIDER_MAX - value) * 255u / RMX_SLIDER_MAX;
             unsigned int zone = rmxs_zone_of(x);
-            __atomic_store_n(&rmx_matrix_down, 1u, __ATOMIC_SEQ_CST);
-            /* The finger's zone sets the roll's length AND, when a loop is recorded, its speed (1 = 1x, 1/2 = 1.5x,
-               1/4 = 2x, 1/8 = 3x, 1/16 = 4x: the whole line speeds up, as on the original hardware). Both at once, so a
-               recorded loop does not take the roll away. */
-            if (__atomic_load_n(&rmx_pub_layers, __ATOMIC_SEQ_CST))
-                __atomic_store_n(&rmx_rate_milli, rmx_zone_rate[zone], __ATOMIC_SEQ_CST);
             if (landing) {
                 (void)rmxs_press_roll(&rmx_s, RMXS_TOUCH, rmx_zone_length[zone]);
             } else if (rmx_s.owner[RMXS_ROLL] == RMXS_TOUCH && rmx_s.length != rmx_zone_length[zone]) {
                 (void)rmxs_press_roll(&rmx_s, RMXS_TOUCH, rmx_zone_length[zone]);
             }
             rmx_s.x = (unsigned short)x;
-            rmx_s.y = (unsigned short)(y < 0 ? 0 : y > 255 ? 255 : y);
             rmx_s.generation++;
             break;
         }
         case RMX_W_SOUNDS: {
-            unsigned int zone = rmx_zone_of_value(value, RMXY_SOUNDS);
+            unsigned int zone = (value > RMX_SLIDER_MAX / 2u ? 1u : 0u) + (lower ? 2u : 0u);
             if (landing || rmx_touch_zone != zone) {
                 if (rmx_touch_zone < RMXY_SOUNDS) (void)rmxs_release(&rmx_s, RMXS_TOUCH, rmx_touch_zone);
                 rmx_touch_zone = rmxs_press(&rmx_s, RMXS_TOUCH, zone, 0u) == RMXS_TAKEN &&
@@ -861,42 +828,26 @@ static void rmx_slider_set(unsigned int widget, unsigned int value, unsigned int
             }
             break;
         }
-        case RMX_W_HOLD:
-            /* Two cells, KEY | H, 3 : 2 (the same split as the painter). */
+        case RMX_W_KEY:
+            /* A drag up / down changes the pitch (rmx_vertical); a tap without a drag resets it to 0 on lift. */
             if (landing) {
-                if (value * RMX_HOLD_SUM / (RMX_SLIDER_MAX + 1u) < RMX_HOLD_KEY_SHARE) {
-                    /* KEY: a drag up / down changes the pitch (rmx_vertical); a tap without a drag resets it to 0 on lift. */
-                    __atomic_store_n(&rmx_key_drag, 1u, __ATOMIC_SEQ_CST);
-                    __atomic_store_n(&rmx_key_dragged, 0u, __ATOMIC_SEQ_CST);
-                    rmx_key_drag_steps = 0;
-                } else {
-                    (void)rmxs_press(&rmx_s, RMXS_TOUCH, RMXS_HOLD, 0u);
-                }
+                __atomic_store_n(&rmx_key_drag, 1u, __ATOMIC_SEQ_CST);
+                __atomic_store_n(&rmx_key_dragged, 0u, __ATOMIC_SEQ_CST);
+                rmx_key_drag_steps = 0;
             }
             break;
-        case RMX_W_FUNCS:
-            if (landing && rmx_func_of_value(value) == RMX_FUNC_PAGE) {
-                /* BPM: the second page. Nothing is held by this finger, and a roll kept by H goes on. */
-                rmx_set_page(1u);
-            } else if (landing) {
-                unsigned int f = rmx_func_of_value(value);
-                if (f == RMX_FUNC_X) {
-                    /* X, like the original hardware's release lever: a tap ends OVERDUB and HOLD (with the roll it kept) and clears every
-                       layer and the loop; it lights only while the finger is on it. */
-                    if (rmx_s.overdub) (void)rmxs_press(&rmx_s, RMXS_TOUCH, RMXS_OVERDUB, 0u);
-                    if (rmx_s.hold) (void)rmxs_press(&rmx_s, RMXS_TOUCH, RMXS_HOLD, 0u);
-                    (void)rmxy_post(&rmx_y, RMXY_C_DELETE_ALL, 0u);
-                    if (rmx_lines < 400u) { rmx_lines++; rx3_log_line("X pressed, every layer cleared"); }
-                    __atomic_store_n(&rmx_x_down, 1u, __ATOMIC_SEQ_CST);
-                    __atomic_store_n(&rmx_rate_milli, 1000u, __ATOMIC_SEQ_CST);
-                    rmx_s.generation++;
-                } else {
-                    (void)rmxs_press(&rmx_s, RMXS_TOUCH, RMXS_OVERDUB, 0u);
-                }
-            }
+        case RMX_W_TOG:
+            if (landing) (void)rmxs_press(&rmx_s, RMXS_TOUCH, lower ? RMXS_HOLD : RMXS_OVERDUB, 0u);
+            break;
+        case RMX_W_BPM:
+            /* The second page. Nothing is held by this finger, and a roll kept by HOLD goes on. */
+            if (landing) rmx_set_page(1u);
             break;
         default: break;
         }
+    } else if (widget == RMX_W_BPM) {
+        rmx_down[widget] = 1u;
+        if (landing) rmx_set_page(1u);
     }
     rmx_apply();
     rmx_lock_drop();
@@ -904,9 +855,8 @@ static void rmx_slider_set(unsigned int widget, unsigned int value, unsigned int
 
 static void rmx_vertical(unsigned int widget, int offset)
 {
-    if (widget == RMX_W_XPAD) rmx_xpad_dy = offset;
     /* 0 also comes with the lift, before slider_set's commit: it must not undo the drag. */
-    if (widget != RMX_W_HOLD || !offset || !__atomic_load_n(&rmx_key_drag, __ATOMIC_SEQ_CST)) return;
+    if (widget != RMX_W_KEY || !offset || !__atomic_load_n(&rmx_key_drag, __ATOMIC_SEQ_CST)) return;
     /* KEY held: a semitone for every RMX_KEY_DRAG_PX the finger is above (up) or below (down) where it landed. */
     rmx_lock_take();
     if (offset <= -RMX_KEY_DRAG_SLOP || offset >= RMX_KEY_DRAG_SLOP) __atomic_store_n(&rmx_key_dragged, 1u, __ATOMIC_SEQ_CST);
@@ -928,8 +878,6 @@ static void rmx_panel_activate(unsigned int active)
     __atomic_store_n(&rmx_panel_shown, active ? 1u : 0u, __ATOMIC_SEQ_CST);
     if (active) return;
     rmx_lock_take();
-    __atomic_store_n(&rmx_matrix_down, 0u, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&rmx_x_down, 0u, __ATOMIC_SEQ_CST);
     for (unsigned int w = 0; w < RMX_W_COUNT; w++) rmx_down[w] = 0u;
     __atomic_store_n(&rmx_key_drag, 0u, __ATOMIC_SEQ_CST);
     __atomic_store_n(&rmx_key_dragged, 0u, __ATOMIC_SEQ_CST);
@@ -960,46 +908,43 @@ static int rmx_panel_needs_refresh(void)
     return changed;
 }
 
-static unsigned int rmx_mix_rgb(unsigned int rgb, unsigned int k256)
+
+/* A control: a grey line round a dark face, orange when on. `ink` follows the face. */
+static void rmx_face(const struct rx3_pad_brush *b, int x1, int y1, int x2, int y2, int lit)
 {
-    return ((((rgb >> 16) & 255u) * k256 >> 8) << 16) | ((((rgb >> 8) & 255u) * k256 >> 8) << 8) | ((rgb & 255u) * k256 >> 8);
+    b->box(x1, y1, x2, y2, lit ? RMX_ORANGE : RMX_LINE);
+    b->box(x1 + 1, y1 + 1, x2 - 1, y2 - 1, lit ? RMX_ORANGE : RMX_FACE);
 }
 
-/* One button: a frame, a face (neutral or the accent when lit), a small layer bar, the word. */
-static void rmx_button(const struct rx3_pad_brush *b, int x1, int x2, uint32_t accent, int lit, int dim, int bar,
-                       const char *word)
+static void rmx_button(const struct rx3_pad_brush *b, int x1, int y1, int x2, int y2, int lit, const char *word)
 {
-    const int top = RX3_PAD_BRUSH_TOP, bottom = RX3_PAD_BRUSH_BOTTOM;
-    if (x2 - x1 < 6) return;
-    b->box(x1, top, x2, bottom, lit ? accent : b->frame);
-    b->box(x1 + 1, top + 1, x2 - 1, bottom - 1, lit ? accent : b->face);
-    if (bar) b->box(x1 + 6, bottom - 5, x2 - 6, bottom - 3, dim ? rmx_mix_rgb(accent, 90u) : accent);
-    else if (!lit) b->box(x1 + 6, bottom - 3, x2 - 6, bottom - 2, rmx_mix_rgb(accent, 140u));
-    /* A word is drawn whole or not at all, and never across the seam between the two halves of the screen (x 640): a
-       button the seam runs through carries its word on its wider side. */
-    if (x1 < RMX_SEAM_X && x2 > RMX_SEAM_X) { if (RMX_SEAM_X - x1 >= x2 - RMX_SEAM_X) x2 = RMX_SEAM_X - 2; else x1 = RMX_SEAM_X + 2; }
-    b->text(x1, x2, word, lit ? 1u : 0u);                         /* dark lettering on a lit face, light on a dark one */
+    rmx_face(b, x1, y1, x2, y2, lit);
+    b->text(x1, x2, (y1 + y2) / 2, word, lit ? 2u : 0u);
 }
 
-#define RMX_KEY_RGB 0xd9e84au
-/* The KEY button: a button face with the figure of a key in it (a ring for the head, a shaft, two teeth), drawn with boxes.
-   Lit (the pitch is shifted) the face is the accent and the key is dark; off, the key wears the accent on the neutral face. */
-static void rmx_paint_key(const struct rx3_pad_brush *b, int x1, int x2, int lit)
+#define RMX_TOP RX3_PAD_BRUSH_TOP
+#define RMX_BOTTOM RX3_PAD_BRUSH_BOTTOM
+#define RMX_UPPER_END (RMX_TOP + 30)        /* two stacked controls: 31 px each, 3 apart */
+#define RMX_LOWER_START (RMX_BOTTOM - 30)
+
+/* KEY: the figure of a key (a ring for the head, a shaft, two teeth), drawn with boxes; while dragged, the semitones. */
+static const char *rmx_key_word(void);
+static void rmx_paint_key(const struct rx3_pad_brush *b, int x1, int x2)
 {
-    const int top = RX3_PAD_BRUSH_TOP, bottom = RX3_PAD_BRUSH_BOTTOM;
-    if (x2 - x1 < 6) return;
-    uint32_t face = lit ? RMX_KEY_RGB : b->face, ink = lit ? 0x14181cu : RMX_KEY_RGB;
-    b->box(x1, top, x2, bottom, lit ? RMX_KEY_RGB : b->frame);
-    b->box(x1 + 1, top + 1, x2 - 1, bottom - 1, face);
-    if (x2 - x1 < 54) return;                                     /* too narrow for the figure: just the button */
-    int left = (x1 + x2) / 2 - 24, cy = (top + bottom) / 2;       /* the figure is 48 px wide, 16 tall */
-    b->box(left + 3, cy - 8, left + 12, cy - 8, ink);             /* the ring: corners cut, a 4 px hole */
-    b->box(left, cy - 7, left + 15, cy + 6, ink);
-    b->box(left + 3, cy + 7, left + 12, cy + 7, ink);
-    b->box(left + 5, cy - 3, left + 10, cy + 2, face);
-    b->box(left + 16, cy - 1, left + 47, cy + 1, ink);            /* the shaft */
-    b->box(left + 38, cy + 2, left + 41, cy + 7, ink);            /* two teeth */
-    b->box(left + 44, cy + 2, left + 47, cy + 5, ink);
+    int lit = __atomic_load_n(&rmx_key_semi, __ATOMIC_SEQ_CST) != 0;
+    int cx = (x1 + x2) / 2, cy = (RMX_TOP + RMX_BOTTOM) / 2;
+    rmx_face(b, x1, RMX_TOP, x2, RMX_BOTTOM, lit);
+    if (__atomic_load_n(&rmx_key_dragged, __ATOMIC_SEQ_CST)) {
+        b->text(x1, x2, cy, rmx_key_word(), lit ? 2u : 0u);
+        return;
+    }
+    uint32_t face = lit ? RMX_ORANGE : RMX_FACE;
+    b->box(cx - 26, cy - 11, cx - 9, cy + 11, RMX_WHITE);            /* the ring: corners cut, a hole */
+    b->box(cx - 30, cy - 7, cx - 5, cy + 7, RMX_WHITE);
+    b->box(cx - 23, cy - 5, cx - 13, cy + 5, face);
+    b->box(cx - 5, cy - 2, cx + 30, cy + 2, RMX_WHITE);             /* the shaft */
+    b->box(cx + 15, cy + 3, cx + 20, cy + 12, RMX_WHITE);           /* two teeth */
+    b->box(cx + 25, cy + 3, cx + 30, cy + 9, RMX_WHITE);
 }
 
 /* The KEY pitch as a word: +3, -5, 0. Render thread only (one static buffer). */
@@ -1016,64 +961,6 @@ static const char *rmx_key_word(void)
     return text;
 }
 
-/* The dot window, for the shown state. */
-static void rmx_field(struct rmxd_field *f, unsigned int *tint)
-{
-    unsigned int lit = __atomic_load_n(&rmx_pub_lit, __ATOMIC_SEQ_CST);
-    unsigned int xy = __atomic_load_n(&rmx_pub_xy, __ATOMIC_SEQ_CST);
-    unsigned int x = xy & 255u, y = (xy >> 8) & 255u;
-    unsigned int length = __atomic_load_n(&rmx_pub_length, __ATOMIC_SEQ_CST);
-    unsigned int chip = rmx_chip_of_length(length);
-    unsigned int selected = __atomic_load_n(&rmx_selected, __ATOMIC_SEQ_CST);
-    *tint = selected < RMXY_SOUNDS ? rmx_sound_rgb[selected] : RMX_ROLL_RGB;   /* the matrix wears the chosen sound's colour, always */
-    if (((lit >> RMXS_ROLL) & 1u) || __atomic_load_n(&rmx_matrix_down, __ATOMIC_SEQ_CST)) {
-        unsigned int zone = ((lit >> RMXS_ROLL) & 1u) && chip < RMXS_ZONES ? chip : x * RMXS_ZONES / 256u;
-        rmxd_field_xpad(f, RMXD_ZONE, zone * 51u + 25u, y, 255u);
-        return;
-    }
-    unsigned int n = 0, sum = 0, first = 0;
-    for (unsigned int c = 0; c < RMXY_SOUNDS; c++)
-        if ((lit >> c) & 1u) { if (!n) first = c; n++; sum += 32u + c * 64u; }
-    if (n) {
-        rmxd_field_xpad(f, RMXD_BELLS, sum / n, 128u, 190u);
-        *tint = rmx_sound_rgb[first];
-        return;
-    }
-    rmxd_field_xpad(f, RMXD_OFF, 0, 0, 0);
-}
-
-/* The X-PAD is taller than the other controls (65 px against 39), centred on the control band: it reaches into the
-   strip's margins (local y 0..80). The core refreshes the whole window when the RMX row goes away. */
-#define RMX_XPAD_TOP 8
-#define RMX_XPAD_BOTTOM 72
-static void rmx_paint_xpad(const struct rx3_pad_brush *b, int x1, int x2)
-{
-    const int top = RMX_XPAD_TOP, bottom = RMX_XPAD_BOTTOM;
-    struct rmxd_field f;
-    unsigned int tint;
-    rmx_field(&f, &tint);
-    b->box(x1, top, x2, bottom, b->frame);
-    b->box(x1 + 1, top + 1, x2 - 1, bottom - 1, 0x06080au);
-    /* 35 columns across the whole window, 5 rows filling its height (the matrix's rows 0 2 4 6 8). */
-    int pitch_x = (x2 - x1 + 1 - 4) / (int)RMXD_COLS, pitch_y = (bottom - top - 3) / 5;
-    if (pitch_y < RMX_DOT_PITCH) pitch_y = RMX_DOT_PITCH;
-    int dot_max = (pitch_x < pitch_y ? pitch_x : pitch_y) - 1;   /* the biggest LED that leaves a gap */
-    if (dot_max < 3) dot_max = 3;
-    if (pitch_x < 3) return;
-    int left = x1 + 2 + (x2 - x1 + 1 - 4 - (int)RMXD_COLS * pitch_x) / 2;
-    int origin = top + 2 + (bottom - top - 3 - 5 * pitch_y) / 2;
-    static const unsigned char row_of[5] = {0u, 2u, 4u, 6u, 8u};
-    for (unsigned int r = 0; r < 5u; r++)
-        for (unsigned int c = 0; c < RMXD_COLS; c++) {
-            unsigned int level = rmxd_level(f.v[row_of[r]][c]);   /* 0 .. 15 */
-            int cx = left + (int)c * pitch_x, cy = origin + (int)r * pitch_y;
-            int size = level ? 2 + (int)(level * (unsigned int)(dot_max - 2) / 15u) : 2;   /* 2 .. dot_max px LEDs */
-            int ix = (pitch_x - size) / 2, iy = (pitch_y - size) / 2;
-            unsigned int rgb = level ? rmx_mix_rgb(tint, 90u + level * 11u) : 0x1c2228u;
-            b->box(cx + ix, cy + iy, cx + ix + size - 1, cy + iy + size - 1, rgb);
-        }
-}
-
 /* The tempo as a word: "128" (whole) or "128.0" (to a tenth). Render thread only; `text` holds 8 characters. */
 static const char *rmx_bpm_word(char *text, unsigned int bpm100, int tenths)
 {
@@ -1087,30 +974,49 @@ static const char *rmx_bpm_word(char *text, unsigned int bpm100, int tenths)
     return text;
 }
 
-/* The second page (see rmx_page2_touch: the same cells, the same shares). */
+/* Joined cells: one line round them all and between them, orange under the lit one. */
+static void rmx_segment(const struct rx3_pad_brush *b, int x1, int x2, int lit, const char *word)
+{
+    rmx_button(b, x1, RMX_TOP, x2, RMX_BOTTOM, lit, word);
+}
+
+static void rmx_paint_bpm(const struct rx3_pad_brush *b, int x1, int x2, int second)
+{
+    char text[8];
+    rmx_face(b, x1, RMX_TOP, x2, RMX_BOTTOM, 0);
+    if (second) b->text(x1, x2, (RMX_TOP + RMX_BOTTOM) / 2, "< RMX", 0u);
+    else {
+        b->text(x1, x2, RMX_TOP + 20, rmx_bpm_word(text, rmx_shown_bpm100(), 0), 0u);
+        b->text(x1, x2, RMX_BOTTOM - 18, "BPM >", 0u);
+    }
+}
+
+/* The second page (see rmx_page2_touch). */
 static void rmx_paint_page2(unsigned int widget, int x1, int x2, const struct rx3_pad_brush *b)
 {
-    int width = x2 - x1 + 1;
     unsigned int manual = __atomic_load_n(&rmx_manual_bpm100, __ATOMIC_SEQ_CST);
     char text[8];
     switch (widget) {
-    case RMX_W_HOLD:
-        rmx_button(b, x1, x2, RMX_BPM_RGB, 0, 0, 0, "TAP");
-        break;
-    case RMX_W_XPAD:
-        for (unsigned int k = 0; k < RMX_P2_BPM_CELLS; k++) {
-            int a = x1 + width * (int)k / (int)RMX_P2_BPM_CELLS, e = x1 + width * (int)(k + 1u) / (int)RMX_P2_BPM_CELLS - 3;
-            if (k == 3u) rmx_button(b, a, e, RMX_BPM_RGB, manual != 0u, 0, 0, rmx_bpm_word(text, rmx_shown_bpm100(), 1));
-            else rmx_button(b, a, e, RMX_BPM_RGB, k == 0u && !manual, 0, 0, rmx_p2_bpm_name[k]);
-        }
-        break;
-    case RMX_W_SOUNDS: {
-        rmx_button(b, x1, x2, 0xff4d9au, __atomic_load_n(&rmx_quant, __ATOMIC_SEQ_CST) != RMXY_Q_OFF, 0, 0, "QUANTIZE");
+    case RMX_W_KEY: {
+        int mid = (x1 + x2) / 2;
+        rmx_segment(b, x1, mid, !manual, "AUTO");
+        rmx_segment(b, mid, x2, manual != 0u, "TAP");
         break;
     }
-    case RMX_W_FUNCS:
-        rmx_button(b, x1, x2, RMX_ROLL_RGB, 1, 0, 0, ">");
+    case RMX_W_SOUNDS:
+        rmx_button(b, x1, RMX_TOP, x2, RMX_BOTTOM, __atomic_load_n(&rmx_quant, __ATOMIC_SEQ_CST) != RMXY_Q_OFF, "QUANTIZE");
         break;
+    case RMX_W_BPM: rmx_paint_bpm(b, x1, x2, 1); break;
+    case RMX_W_XPAD: {
+        int a = x1;
+        for (unsigned int k = 0; k < RMX_SEL_CELLS; k++) {
+            int e = x1 + (int)rmx_sel_end[k] - 1;
+            if (e > x2) e = x2;
+            rmx_segment(b, a, e, 0, k == RMX_SEL_TEMPO ? rmx_bpm_word(text, rmx_shown_bpm100(), 1) : rmx_sel_name[k]);
+            a = e;
+        }
+        break;
+    }
     default: break;
     }
 }
@@ -1119,45 +1025,36 @@ static void rmx_paint(unsigned int widget, int x1, int x2, const struct rx3_pad_
 {
     if (__atomic_load_n(&rmx_page, __ATOMIC_SEQ_CST)) { rmx_paint_page2(widget, x1, x2, b); return; }
     unsigned int lit = __atomic_load_n(&rmx_pub_lit, __ATOMIC_SEQ_CST);
-    int width = x2 - x1 + 1;
     switch (widget) {
-    case RMX_W_HOLD:
-    {
-        int cut = x1 + width * (int)RMX_HOLD_KEY_SHARE / (int)RMX_HOLD_SUM;       /* KEY | H */
-        if (__atomic_load_n(&rmx_key_dragged, __ATOMIC_SEQ_CST)) {
-            /* Dragging: the pitch in semitones, on the neutral face inside a KEY-coloured frame. */
-            const int top = RX3_PAD_BRUSH_TOP, bottom = RX3_PAD_BRUSH_BOTTOM;
-            b->box(x1, top, cut - 3, bottom, RMX_KEY_RGB);
-            b->box(x1 + 2, top + 2, cut - 5, bottom - 2, b->face);
-            b->text(x1, cut - 3, rmx_key_word(), 0);
-        } else
-            rmx_paint_key(b, x1, cut - 3, __atomic_load_n(&rmx_key_semi, __ATOMIC_SEQ_CST) ? 1 : 0);   /* lit: pitch shifted */
-        rmx_button(b, cut, x2, RMX_HOLD_RGB, (lit >> RMXS_HOLD) & 1u, 0, 0, "H");
-        break;
-    }
-    case RMX_W_XPAD:
-        rmx_paint_xpad(b, x1, x2);
+    case RMX_W_KEY: rmx_paint_key(b, x1, x2); break;
+    case RMX_W_TOG:
+        rmx_button(b, x1, RMX_TOP, x2, RMX_UPPER_END, (lit >> RMXS_OVERDUB) & 1u, "OVERDUB");
+        rmx_button(b, x1, RMX_LOWER_START, x2, RMX_BOTTOM, (lit >> RMXS_HOLD) & 1u, "HOLD");
         break;
     case RMX_W_SOUNDS: {
         unsigned int layers = __atomic_load_n(&rmx_pub_layers, __ATOMIC_SEQ_CST);
         unsigned int muted = __atomic_load_n(&rmx_muted, __ATOMIC_SEQ_CST);
         unsigned int selected = __atomic_load_n(&rmx_selected, __ATOMIC_SEQ_CST);
+        int half = (x2 - x1 - 4) / 2;
         for (unsigned int k = 0; k < RMXY_SOUNDS; k++) {
-            int a = x1 + width * (int)k / (int)RMXY_SOUNDS, e = x1 + width * (int)(k + 1u) / (int)RMXY_SOUNDS - 3;
-            rmx_button(b, a, e, rmx_sound_rgb[k], ((lit >> k) & 1u) || k == selected, (muted >> k) & 1u, ((layers >> k) & 1u) || ((muted >> k) & 1u),
-                       rmx_sound_name[k]);
+            int a = k & 1u ? x2 - half : x1, y = k < 2u ? RMX_TOP : RMX_LOWER_START;
+            int on = ((lit >> k) & 1u) || k == selected;
+            rmx_button(b, a, y, a + half, y + 30, on, rmx_sound_name[k]);
+            /* a bar under a sound that is recorded in the loop, faded while muted */
+            if (((layers | muted) >> k) & 1u)
+                b->box(a + 6, y + 26, a + half - 6, y + 28, (muted >> k) & 1u ? 0x57280bu : on ? RMX_WHITE : RMX_ORANGE);
         }
         break;
     }
-    case RMX_W_FUNCS:
-    {   /* BPM: the tempo now, lit when it was chosen by hand; a tap opens the BPM / QUANTIZE page */
-        char text[8];
-        unsigned int on[RMX_FUNCS] = {__atomic_load_n(&rmx_manual_bpm100, __ATOMIC_SEQ_CST) != 0u, (lit >> RMXS_OVERDUB) & 1u,
-                                      __atomic_load_n(&rmx_x_down, __ATOMIC_SEQ_CST)};
-        static const uint32_t rgb[RMX_FUNCS] = {RMX_BPM_RGB, 0xff4d9au, RMX_X_RGB};
-        for (unsigned int k = 0; k < RMX_FUNCS; k++) {
-            int a = x1 + (k ? RMX_FUNC_PX(width, rmx_func_end[k - 1u]) : 0), e = x1 + RMX_FUNC_PX(width, rmx_func_end[k]) - 3;
-            rmx_button(b, a, e, rgb[k], (int)on[k], 0, 0, k ? rmx_func_name[k] : rmx_bpm_word(text, rmx_shown_bpm100(), 0));
+    case RMX_W_BPM: rmx_paint_bpm(b, x1, x2, 0); break;
+    case RMX_W_XPAD: {
+        static const char *const name[RMXS_ZONES] = {"1/8", "1/4", "1/2", "1/1", "2/1"};
+        unsigned int chip = ((lit >> RMXS_ROLL) & 1u)
+                                ? rmx_chip_of_length(__atomic_load_n(&rmx_pub_length, __ATOMIC_SEQ_CST)) : 0xffu;
+        int width = x2 - x1 + 1;
+        for (unsigned int k = 0; k < RMXS_ZONES; k++) {
+            int a = x1 + width * (int)k / (int)RMXS_ZONES, e = x1 + width * (int)(k + 1u) / (int)RMXS_ZONES;
+            rmx_segment(b, a, e > x2 ? x2 : e, chip == RMXS_ZONES - 1u - k, name[k]);
         }
         break;
     }
@@ -1167,7 +1064,7 @@ static void rmx_paint(unsigned int widget, int x1, int x2, const struct rx3_pad_
 
 
 static const struct rx3_pad_row rmx_row = {
-    .count = RMX_W_COUNT, .weights = rmx_weights, .slider_set = rmx_slider_set, .vertical = rmx_vertical,
+    .count = RMX_W_COUNT, .cells = rmx_cells, .slider_set = rmx_slider_set, .vertical = rmx_vertical,
     .needs_refresh = rmx_panel_needs_refresh, .activate = rmx_panel_activate, .paint = rmx_paint
 };
 
@@ -1282,8 +1179,7 @@ static void rmx_master(struct rx3_stereo *output, unsigned int frames)
        exists (a loop never stops because a switch moved). They are made in a scratch block at the KEY pitch, added to
        the music, then the limiter. */
     if (busy) {
-        if (!rmx_y.bar) __atomic_store_n(&rmx_rate_milli, 1000u, __ATOMIC_SEQ_CST);   /* no loop: back to 1x */
-        rmx_y.rate = (float)__atomic_load_n(&rmx_rate_milli, __ATOMIC_SEQ_CST) * 0.001f;
+        rmx_y.rate = 1.0f;
         unsigned int muted = __atomic_load_n(&rmx_muted, __ATOMIC_SEQ_CST), bar = __atomic_load_n(&rmx_bar_frames, __ATOMIC_SEQ_CST);
         unsigned int stale = 0u;
         /* A loop is on and the tracker has locked on the audio of the master: the bar follows it, so another song
@@ -1412,7 +1308,6 @@ static void rmx_reset_state(void)
     rmx_s.length = (unsigned char)rmx_set.start_length;
     rmx_deck_page[0] = rmx_deck_page[1] = RMX_PAGE_UNKNOWN;
     rmx_touch_zone = 0xffu;
-    __atomic_store_n(&rmx_rate_milli, 1000u, __ATOMIC_SEQ_CST);
     __atomic_store_n(&rmx_selected, 1u, __ATOMIC_SEQ_CST);
     rmxy_reset(&rmx_y);
     rmx_y.level = rmx_y.level_target = 0.0f;       /* starts muted */

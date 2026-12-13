@@ -124,7 +124,15 @@ else
   echo "display: $RX3_FB ($(cat /sys/class/graphics/$(basename $RX3_FB)/name 2>/dev/null) $(cat /sys/class/graphics/$(basename $RX3_FB)/virtual_size 2>/dev/null))${RX3_ROTATE:+ rotate=$RX3_ROTATE}"
   # For the About window of the SETTINGS list: the commit this runs from. Root asks git about the user's own clone.
   VERSION=$(git -c safe.directory="*" -C "$H" log -1 --date=short --format='%cd (%h)' 2>/dev/null)
-  pgrep -x rx3-fb-present >/dev/null || nohup sudo -u $U env RX3_FB="$RX3_FB" RX3_ROTATE="$RX3_ROTATE" RX3_FIT="$RX3_FIT" RX3_FPS="$RX3_FPS" RX3_FILTER="$RX3_FILTER" RX3_FONT="${RX3_FONT:-}" RX3_VERSION="$VERSION" $RX3_BINDIR/rx3-fb-present $R/dev/fb0 > $RX3_LOGDIR/rx3-present.log 2>&1 < /dev/null &
+  if ! pgrep -x rx3-fb-present >/dev/null; then
+    : > $RX3_LOGDIR/rx3-present.log
+    systemctl reset-failed rx3-present.service 2>/dev/null
+    # Its own unit, started again if it crashes. rx3-stop.sh's SIGKILL on a restart is not a crash.
+    systemd-run --quiet --unit=rx3-present --collect -p Restart=on-failure -p RestartPreventExitStatus=SIGKILL -p User=$U \
+      -p StandardOutput=append:$RX3_LOGDIR/rx3-present.log -p StandardError=append:$RX3_LOGDIR/rx3-present.log \
+      -E RX3_FB="$RX3_FB" -E RX3_ROTATE="$RX3_ROTATE" -E RX3_FIT="$RX3_FIT" -E RX3_FPS="$RX3_FPS" -E RX3_FILTER="$RX3_FILTER" \
+      -E RX3_FONT="${RX3_FONT:-}" -E RX3_VERSION="$VERSION" $RX3_BINDIR/rx3-fb-present $R/dev/fb0
+  fi
 fi
 $H/input-hotplug.sh     # touchscreen if present, else USB mouse
 
@@ -137,7 +145,7 @@ $H/input-hotplug.sh     # touchscreen if present, else USB mouse
     grep -q "control adapter ready" $LOG 2>/dev/null && ls -l /proc/$P/fd 2>/dev/null | grep -q "udev_usbctn2" && break
     sleep 0.5
   done
-  for dev in /dev/sd?1; do [ -b "$dev" ] && RX3_USB_SETTLED=1 $H/usb-hotplug.sh add "$dev"; done
+  for dev in /dev/sd[a-z]*[0-9]; do [ -b "$dev" ] && RX3_USB_SETTLED=1 $H/usb-hotplug.sh add "$dev"; done
   # Quantize: a stick's MY SETTINGS can set it per deck when the stick loads, so apply RX3_QUANTIZE after attaching
   # (control-shim.c key 0xFFFE).
   sleep 4; python3 -c "import os,struct; f=os.open('$R/dev/rx3-control',os.O_WRONLY|os.O_NONBLOCK); os.write(f,struct.pack('<iiiifi',0xFFFE,0,0,0,0.0,0))"

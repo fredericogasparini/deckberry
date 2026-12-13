@@ -3,8 +3,7 @@
    Frames come from the player shim (fbshim.c): each time the firmware finishes drawing one, the shim copies it into
    the snapshot half of the chroot's /dev/fb0 file (fb-frame.h) and wakes us. Only the rows that changed are taken,
    drawn over (in-frame UI), scaled (bilinear, nearest, or the area kernels of scale-kernel.h: RX3_FILTER), rotated
-   in cache-sized tiles into a back buffer, and copied to the panel right after its vertical blank. Without shim
-   snapshots (an old shim) the live firmware picture is polled at the panel rate.
+   in cache-sized tiles into a back buffer, and copied to the panel right after its vertical blank.
    usage: rx3-fb-present <chroot fb file> [framebuffer] */
 #include <xf86drm.h>
 #include <xf86drmMode.h>
@@ -90,28 +89,13 @@ static inline uint32_t blend(uint32_t a,uint32_t b,unsigned w){unsigned w1=256-w
 /* Our own copy of the last frame taken, and which of its rows changed. Comparing row by row costs a fraction of a
    millisecond and lets the rest of the pipeline skip everything that stayed the same: on the deck screen only the
    waveforms and counters move, and an idle screen costs nothing at all. */
-static uint32_t *prev;static unsigned char rowdirty[FW_H],*outdirty;static uint64_t rowh[FW_H];
-/* Row hash (FNV-1a per 32-bit lane, lanes folded): reading the 4 MB frame once is what a frame costs when nothing
-   moved; a byte-for-byte compare against our copy read twice as much. A one-word change always changes the hash. */
-#ifdef HAVE_NEON
-static inline uint64_t rowhash(const uint32_t *r){uint32x4_t h=vdupq_n_u32(2166136261u),p=vdupq_n_u32(16777619u);
- for(int x=0;x<FW_W;x+=4)h=vmulq_u32(veorq_u32(h,vld1q_u32(r+x)),p);
- uint32_t v[4];vst1q_u32(v,h);return ((uint64_t)(v[0]^v[2])<<32)|(v[1]^v[3]);}
-#else
-static inline uint64_t rowhash(const uint32_t *r){uint32_t h0=2166136261u,h1=h0;for(int x=0;x<FW_W;x+=2){h0=(h0^r[x])*16777619u;h1=(h1^r[x+1])*16777619u;}return ((uint64_t)h0<<32)|h1;}
-#endif
-/* With a current shim the changed rows are already known: each row carries the sequence value of the last frame that
+static uint32_t *prev;static unsigned char rowdirty[FW_H],*outdirty;
+/* The changed rows are already known: each row carries the sequence value of the last frame that
    changed it, so take only the rows newer than the frame we last took, without reading the rest. */
 static int take_rows(const uint32_t *src,const volatile unsigned *rowseq,unsigned since,int all){
  int n=0;
  for(int y=0;y<FW_H;y++){
   if(all||(int)(rowseq[y]-since)>0){memcpy(prev+(size_t)y*FW_W,src+(size_t)y*FW_W,FW_W*4);rowdirty[y]=1;n++;}else rowdirty[y]=0;}
- return n;
-}
-static int take_frame(const uint32_t *src,int all){
- int n=0;
- for(int y=0;y<FW_H;y++){const uint32_t *r=src+(size_t)y*FW_W;uint64_t h=rowhash(r);
-  if(all||h!=rowh[y]){rowh[y]=h;memcpy(prev+(size_t)y*FW_W,r,FW_W*4);rowdirty[y]=1;n++;}else rowdirty[y]=0;}
  return n;
 }
 #ifdef HAVE_NEON
@@ -268,10 +252,6 @@ static void strip_draw(void);
 static int band_dirty(int y,int h){for(int k=y;k<y+h;k++)if(rowdirty[k])return 1;return 0;}
 /* COLOR FX in the deck boxes (deck screen): the chosen effect, on the "Bars" row of DECK 1 and DECK 2, blue while it
    is on. controller-bridge.py writes "<NAME> <on>" to <chroot>/tmp/rx3-cfx; read at most every 100 ms. */
-#define CFX_ROW_X 11
-#define CFX_ROW_W 168
-#define CFX_ROW_H 42
-static const int cfx_row_y[2]={174,395};
 static char cfx_name[16];static int cfx_on=-1;static long cfx_next;
 static int cfx_poll(void){
  long t=now_us();if(t<cfx_next)return 0;cfx_next=t+100000;
@@ -280,10 +260,8 @@ static int cfx_poll(void){
  if(!strcmp(n,cfx_name)&&on==cfx_on)return 0;
  snprintf(cfx_name,sizeof cfx_name,"%s",n);cfx_on=on;return 1;}
 /* Only where the firmware drew the deck box: its row separators (49,48,49) just above and below the row. */
-static int cfx_row_here(int y){const unsigned char *fb=(const unsigned char*)prev;
- return ui_grey(ui_px(fb,100,y-2),49,4)&&ui_grey(ui_px(fb,100,y+CFX_ROW_H),49,4);}
-static void cfx_mark(void){for(int d=0;d<2;d++)for(int y=cfx_row_y[d]-2;y<=cfx_row_y[d]+CFX_ROW_H;y++)rowdirty[y]=1;}
 /* VINYL / SLIP / Q per deck (pi-controls.h), lit from the firmware's LED table, read at most every 50 ms. */
+#define FX_ON_BIT (2*DB_N)
 static unsigned db_on;static long db_next;
 static int db_poll(void){
  long t=now_us();if(t<db_next)return 0;db_next=t+50000;
@@ -291,6 +269,7 @@ static int db_poll(void){
  if(f){size_t n=fread(b,1,sizeof b,f);fclose(f);
   if(n==sizeof b&&!memcmp(b,"RXL1",4))for(int d=1;d<=2;d++)for(int i=0;i<DB_N;i++){const unsigned char *e=b+16+(db_led[i]*2+d-1)*8;
    if(e[0]&&e[2]==0&&(e[1]==1||e[1]==2))on|=1u<<((d-1)*DB_N+i);}
+  if(n==sizeof b&&!memcmp(b,"RXL1",4)){const unsigned char *e=b+16+48*2*8;if(e[0]&&e[1]==2)on|=1u<<FX_ON_BIT;}   /* BEAT FX ON/OFF */
   else return 0;}           /* a torn or short read: keep what is shown */
  if(on==db_on)return 0;db_on=on;return 1;}
 static void db_mark(void){for(int y=DB_Y;y<DB_Y+DB_H;y++)rowdirty[y]=1;}
@@ -300,13 +279,52 @@ static void db_draw(void){
   for(int i=0;i<DB_N;i++){int x,y,w,h,on=(db_on>>((d-1)*DB_N+i))&1;deck_button_rect(d,i,&x,&y,&w,&h);
    fw_button(x,y,w,h,on?UI_BLUE:UI_FILL,!on);fw_text(x+w/2,y+h/2,db_label[i],13,on?0xffffff:UI_INK);}}
 }
-static void cfx_draw(void){
- if(ui_scr!=SCR_DECK||!cfx_name[0])return;
- for(int d=0;d<2;d++){int y=cfx_row_y[d];if(!band_dirty(y,CFX_ROW_H)||!cfx_row_here(y))continue;
-  fw_box(CFX_ROW_X,y,CFX_ROW_W,CFX_ROW_H,0x181818);
-  fw_text(CFX_ROW_X+25,y+CFX_ROW_H/2,"CFX",10,0x9a9a9a);
-  int bx=62,bw=CFX_ROW_X+CFX_ROW_W-bx;fw_box(bx,y+3,bw,CFX_ROW_H-6,cfx_on?UI_BLUE:0x000000);
-  fw_text(bx+bw/2,y+CFX_ROW_H/2,cfx_name,16,0xffffff);}
+/* The effects panel (pi-controls.h): our own layout, with the names and numbers copied as lettering from the player's
+   panel, so they follow the effect (beats, or the % of reverb and pitch). BEAT FX is on while its button LED blinks. */
+static void fx_mark(void){for(int y=FX_Y;y<FX_Y+FX_H;y++)rowdirty[y]=1;}
+static uint32_t ink_mix(uint32_t bg,uint32_t fg,int a){uint32_t o=0;for(int s=0;s<24;s+=8){int b=(bg>>s)&255,f=(fg>>s)&255;o|=(uint32_t)(b+(f-b)*a/255)<<s;}return o;}
+/* How much lettering is at a firmware pixel: the red channel, 0 on black, grey and the player's blue. */
+static int ink_at(int x,int y){int v=(ui_px((const unsigned char*)prev,x,y)[2]-40)*255/215;return v<0?0:v>255?255:v;}
+struct ink{int x0,y0,x1,y1;};
+static struct ink ink_box(int x0,int y0,int x1,int y1){
+ struct ink k={x1,y1,x0,y0};
+ for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)if(ink_at(x,y)>20){if(x<k.x0)k.x0=x;if(x>=k.x1)k.x1=x+1;if(y<k.y0)k.y0=y;if(y>=k.y1)k.y1=y+1;}
+ return k;}
+/* The lettering k, scaled by pc/100 (bilinear), its left edge at x and its middle on cy. */
+static void ink_draw(struct ink k,int x,int cy,int pc,uint32_t c){
+ int sw=k.x1-k.x0,sh=k.y1-k.y0;if(sw<=0||sh<=0)return;
+ int w=sw*pc/100,h=sh*pc/100,y=cy-h/2;
+ for(int j=0;j<h;j++)for(int i=0;i<w;i++){
+  int u=i*25600/pc,v=j*25600/pc,sx=k.x0+(u>>8),sy=k.y0+(v>>8),fx=u&255,fy=v&255,x2=sx+1<k.x1?sx+1:sx,y2=sy+1<k.y1?sy+1:sy;
+  int a=((ink_at(sx,sy)*(256-fx)+ink_at(x2,sy)*fx)*(256-fy)+(ink_at(sx,y2)*(256-fx)+ink_at(x2,y2)*fx)*fy)>>16;
+  uint32_t *d=comp+(size_t)(y+j)*FW_W+x+i;*d=ink_mix(*d&0xffffff,c,a)|0xff000000u;}
+}
+static void ink_center(struct ink k,int cy,int pc,uint32_t c){ink_draw(k,FX_X+FX_W/2-(k.x1-k.x0)*pc/200,cy,pc,c);}
+/* A number from the player's row y0..y1 and its unit, as the player sets them: numbers end at one column, units start at
+   the next, all units at one size. Nothing when the row has no number. */
+static void fx_value(int y0,int y1,int cy,int pc,const char *unit){
+ struct ink n=ink_box(1102,y0,1201,y1);if(n.x1<=n.x0)return;
+ int h=(n.y1-n.y0)*pc/100;
+ ink_draw(n,1196-(n.x1-n.x0)*pc/100,cy,pc,0xffffff);
+ fw_text(1204+label_get(unit,10)->w/2,cy-h/2+h-5,unit,10,0x999999);
+}
+static void fx_draw(void){
+ if(ui_scr!=SCR_DECK||!band_dirty(FX_Y,FX_H)||!fx_here((const unsigned char*)prev))return;
+ int on=(db_on>>FX_ON_BIT)&1,quant=0,cx=FX_X+FX_W/2;
+ for(int y=330;y<348;y++)for(int x=1140;x<1220;x++)if(ink_at(x,y)>quant)quant=ink_at(x,y);
+ fw_box(FX_X,FX_Y,FX_W,FX_H,0x212021);fw_box(1099,65,162,219,0x000000);
+ fw_text(cx,81,"BEAT FX",10,0x999999);fw_box(1104,93,152,1,0x404040);
+ fw_box(1104,99,152,36,on?UI_BLUE:0x212021);ink_center(ink_box(1102,100,1258,136),117,90,on?0xffffff:0xcccccc);
+ struct ink beat=ink_box(1102,296,1201,320);                  /* reverb and pitch show "--" there, their % a row up */
+ if(beat.y1-beat.y0>8)fx_value(296,320,162,125,"BEAT");else fx_value(264,290,162,125,"%");
+ fx_value(226,262,195,100,"BPM");
+ fw_text(cx,233,"QUANTIZE",10,quant>150?0xcccccc:0x666666);
+ fw_box(1104,249,152,28,0x404040);fw_box(1105,250,150,26,0x000000);
+ struct ink ch=ink_box(1102,170,1258,202);
+ if(ch.x1-ch.x0>0&&ch.x1-ch.x0<14){fw_text(cx-8,263,"CH",10,0xffffff);ink_draw(ch,cx+8,263,65,0xffffff);}
+ else ink_center(ch,263,65,0xffffff);
+ fw_text(cx,303,"COLOR FX",10,0x999999);
+ fw_box(1099,316,162,36,cfx_on>0?UI_BLUE:0x000000);if(cfx_name[0])fw_text(cx,334,cfx_name,14,cfx_on>0?0xffffff:0xcccccc);
 }
 /* ---- The SETTINGS list (settings-ui.h), over the whole picture: the touch bridge keeps its state, this draws it. */
 static void fw_text_left(int x,int cy,const char *s,int cap,uint32_t c){fw_text(x+label_get(s,cap)->w/2,cy,s,cap,c);}
@@ -430,9 +448,10 @@ static void ui_frame(int took,int all,const struct ui_state *st){
  if(took){ui_scr=rx3_screen((const unsigned char*)prev);ui_slot=ui_scr==SCR_SOURCE?ui_row_slot(ui_source_row((const unsigned char*)prev)):0;}
  unsigned long long sig=(unsigned)ui_scr|(unsigned)ui_slot<<4|(unsigned long long)(st->pressed&0x3ff)<<8|(unsigned long long)(st->hold_progress&0x7f)<<18|
   (unsigned long long)((unsigned)(st->ui_nav+1)&15)<<25|(unsigned long long)status_code<<29|(unsigned long long)(status_temp&0xff)<<32;
- if(sig!=ui_last||all){ui_mark();cfx_mark();db_mark();ui_last=sig;}
- if(cfx_poll())cfx_mark();
- if(db_poll())db_mark();
+ if(sig!=ui_last||all){ui_mark();db_mark();ui_last=sig;}
+ if(cfx_poll())fx_mark();
+ if(db_poll()){db_mark();fx_mark();}
+ if(band_dirty(FX_Y,FX_H))fx_mark();      /* the player redrew part of the panel: draw all of ours again */
  /* SETTINGS covers the picture: the player goes on underneath, but only a change in the list is drawn. */
  {static unsigned last;unsigned now=set_hash(st);if(now||last)memset(rowdirty,now!=last||all||sig!=ui_shown,sizeof rowdirty);
   last=now;ui_shown=sig;set_shown=now!=0;}
@@ -448,10 +467,10 @@ static void ui_frame(int took,int all,const struct ui_state *st){
    fw_button(x,y,w,h,face,!on);fw_icon(x,y,w,h,i,on?0xffffff:UI_INK,face);}}
  if(set_shown){if(!L.nw)strip_draw();return;}
  if(ui_scr==SCR_SOURCE&&ui_slot){ui_eject_rect(&x,&y,&w,&h);
-  if(band_dirty(y,h)){char t[16];snprintf(t,sizeof t,"EJECT USB%d",ui_slot);
-   if((st->pressed>>UI_EJECT)&1)fw_hold(x,y,w,h,st->hold_progress,t,15);
-   else{fw_button(x,y,w,h,UI_FILL,1);fw_text(x+w/2,y+h/2,t,15,UI_INK);}}}
- cfx_draw();
+  if(band_dirty(y,h)){char t[32];snprintf(t,sizeof t,"EJECT USB%d  HOLD 2 s",ui_slot);
+   if((st->pressed>>UI_EJECT)&1)fw_hold(x,y,w,h,st->hold_progress,t,18);
+   else{fw_button(x,y,w,h,UI_FILL,1);fw_text(x+w/2,y+h/2,t,18,UI_INK);}}}
+ fx_draw();
  db_draw();
  if(!L.nw)strip_draw();
 }
@@ -706,14 +725,14 @@ int main(int argc,char**argv){
  {const char*e=getenv("RX3_FPS");if(e&&atoi(e)>0)fps=atoi(e);}period=1000000L/fps;
  int nearest=0;{const char*e=getenv("RX3_FILTER");if(e&&!strcmp(e,"nearest"))nearest=1;   /* cheaper for slow boards */
   if(e&&!strcmp(e,"area"))area_mode=1;if(e&&!strcmp(e,"area-sharp"))area_mode=2;}   /* sharper: scale-kernel.h */
- struct stat st;if(fstat(src,&st))return 1;int snapshots=st.st_size>=RX3_FB_FILE_BYTES;
- fprintf(stderr,"presenter: %s %dx%d rotate %d -> logical %dx%d, firmware %dx%d at %d,%d (x%.3f, %s), %s\n",fbpath,W,H,L.rot,L.LW,L.LH,L.cw,L.ch,L.cx,L.cy,L.s,area_mode==2?"area-sharp":area_mode?"area":nearest?"nearest":"bilinear",snapshots?"frames from the player shim":"polling the live picture (old shim)");
- const unsigned char *smap=mmap(0,snapshots?RX3_FB_FILE_BYTES:RX3_FB_BYTES,PROT_READ,MAP_SHARED,src,0);
+ struct stat st;if(fstat(src,&st))return 1;
+ if(st.st_size<RX3_FB_FILE_BYTES){fprintf(stderr,"presenter: %s has no frame snapshot (fb-frame.h): run mount-rx3.sh\n",argv[1]);return 1;}
+ fprintf(stderr,"presenter: %s %dx%d rotate %d -> logical %dx%d, firmware %dx%d at %d,%d (x%.3f, %s)\n",fbpath,W,H,L.rot,L.LW,L.LH,L.cw,L.ch,L.cx,L.cy,L.s,area_mode==2?"area-sharp":area_mode?"area":nearest?"nearest":"bilinear");
+ const unsigned char *smap=mmap(0,RX3_FB_FILE_BYTES,PROT_READ,MAP_SHARED,src,0);
  unsigned char *d=mmap(0,f.smem_len,PROT_READ|PROT_WRITE,MAP_SHARED,dst,0);if(smap==MAP_FAILED||d==MAP_FAILED)return 1;
- const uint32_t *live=(const uint32_t*)smap,*snap=(const uint32_t*)(smap+RX3_FB_SNAP);
- volatile const unsigned *seqp=snapshots?(volatile const unsigned*)(smap+RX3_FB_SEQ):0;
- volatile const unsigned *rowseq=snapshots?(volatile const unsigned*)(smap+RX3_FB_ROWSEQ):0;
- volatile const unsigned *rowsmagic=snapshots?(volatile const unsigned*)(smap+RX3_FB_ROWS_MAGIC_OFF):0;
+ const uint32_t *snap=(const uint32_t*)(smap+RX3_FB_SNAP);
+ volatile const unsigned *seqp=(volatile const unsigned*)(smap+RX3_FB_SEQ);
+ volatile const unsigned *rowseq=(volatile const unsigned*)(smap+RX3_FB_ROWSEQ);
  fb_mem=d;fb_size=f.smem_len;signal(SIGTERM,blank_and_exit);signal(SIGINT,blank_and_exit);
  size_t fbsize=(size_t)f.line_length*H;unsigned char *back=malloc(fbsize);
  chrome=malloc(sizeof(uint32_t)*L.LW*L.LH);canvas=malloc(sizeof(uint32_t)*L.LW*L.LH);if(!back||!chrome||!canvas)return 1;
@@ -745,19 +764,16 @@ int main(int argc,char**argv){
  for(int y=0;y<22;y++)for(int x=0;x<16;x++)if(x<=y)arrow[y][x]=(x==0||x==y||y==21||x==15)?1:2;
  next_tick=now_us();
  long frames=0,renders=0,retries=0,r_sum=0,s_sum=0,r_max=0,c_sum=0,c_max=0,rows=0,t_report=now_us();
- uint32_t last_sig=0;unsigned last_seq=0;int have_snap=0,last_curx=-100,last_cury=0,first=1;
+ unsigned last_seq=0;int have_snap=0,last_curx=-100,last_cury=0,first=1;
  /* The Linux virtual console may write to the physical framebuffer after
     our initial full repaint. Repaint it periodically for 120 seconds;
     after that only changed rows are drawn. */
  long startup_until=now_us()+120000000L;
  long next_startup_refresh=now_us()+2000000L;
  for(;;){
-  unsigned seq=seqp?*seqp:0;
+  unsigned seq=*seqp;
   if(seq&&!have_snap){have_snap=1;fprintf(stderr,"presenter: the player shim is delivering completed frames\n");}
-  int curx=state->cursor_visible?state->cursor_x:-100,cury=state->cursor_y,newframe;
-  if(have_snap)newframe=seq!=last_seq&&!(seq&1);
-  else{/* Cheap signature of the live picture: one word in 61 (61 is odd, so rows and columns are both covered). */
-   uint32_t sig=2166136261u;for(int i=0;i<FW_W*FW_H;i+=61)sig=(sig^live[i])*16777619u;newframe=sig!=last_sig;last_sig=sig;}
+  int curx=state->cursor_visible?state->cursor_x:-100,cury=state->cursor_y,newframe=have_snap&&seq!=last_seq&&!(seq&1);
   long refresh_now=now_us();
   int startup_refresh=refresh_now<startup_until&&refresh_now>=next_startup_refresh;
   if(startup_refresh)next_startup_refresh=refresh_now+2000000L;
@@ -766,23 +782,20 @@ int main(int argc,char**argv){
   int btnchg=uistate!=drawn,moved=curx!=last_curx||cury!=last_cury;
   if(status_poll())btnchg=1;   /* the status badge or strip changes on a still screen too */
   if(!newframe&&!btnchg&&!moved&&!first&&!startup_refresh){
-   if(have_snap){struct timespec ts={0,4000000};syscall(SYS_futex,seqp,FUTEX_WAIT,seq,&ts,0,0);}   /* a frame, or 4 ms for the buttons/cursor */
-   else wait_vblank(dst);
+   struct timespec ts={0,4000000};syscall(SYS_futex,seqp,FUTEX_WAIT,seq,&ts,0,0);   /* a frame, or 4 ms for the buttons/cursor */
    frames++;goto report;
   }
   long t0=now_us();
   memset(outdirty,(first||startup_refresh)?1:0,L.LH);
   int took=newframe||first||startup_refresh;
   if(took){
-   if(have_snap){
     /* Seqlock: take the frame between two equal, even readings; the shim's copy takes about a millisecond, so a
        retry is rare. Give up after a few and use what we have rather than stall. */
     for(int tries=0;;tries++){unsigned s0=*seqp;if(s0&1){usleep(200);continue;}
      __sync_synchronize();
-     if(*rowsmagic==RX3_FB_ROWS_MAGIC)take_rows(snap,rowseq,last_seq,first||startup_refresh);else take_frame(snap,first||startup_refresh);
+     take_rows(snap,rowseq,last_seq,first||startup_refresh);
      __sync_synchronize();
      if(*seqp==s0||tries>=2){last_seq=s0;if(*seqp!=s0)retries++;break;}retries++;}
-   }else take_frame(live,first||startup_refresh);
   }else memset(rowdirty,0,sizeof rowdirty);
   ui_frame(took,first||startup_refresh,state);drawn=uistate;
   if(col_draw(state))for(int y=0;y<L.LH;y++)outdirty[y]=1;
@@ -803,8 +816,8 @@ int main(int argc,char**argv){
   if(t-t_report>=60000000L){
    /* SoC temperature: a Pi 5 without a fan starts throttling at 85 C, and then the firmware's own drawing saturates a core. */
    int mc=0;{FILE *tz=fopen("/sys/class/thermal/thermal_zone0/temp","r");if(tz){if(fscanf(tz,"%d",&mc)!=1)mc=0;fclose(tz);}}
-   fprintf(stderr,"presenter: SoC %d C%s, %.1f frames/s shown, %ld%% of rows redrawn, render %ld us avg (scale %ld) %ld max, panel copy %ld us avg %ld max, %ld torn reads, vsync %s, %s\n",
-    mc/1000,mc>=84000?" (throttling: fit a fan)":"",renders*1e6/(t-t_report),renders?rows*100/(renders*L.LH):0,renders?r_sum/renders:0,renders?s_sum/renders:0,r_max,renders?c_sum/renders:0,c_max,retries,vsync_ok?"yes":"no",have_snap?"shim frames":"live polling");
+   fprintf(stderr,"presenter: SoC %d C%s, %.1f frames/s shown, %ld%% of rows redrawn, render %ld us avg (scale %ld) %ld max, panel copy %ld us avg %ld max, %ld torn reads, vsync %s\n",
+    mc/1000,mc>=84000?" (throttling: fit a fan)":"",renders*1e6/(t-t_report),renders?rows*100/(renders*L.LH):0,renders?r_sum/renders:0,renders?s_sum/renders:0,r_max,renders?c_sum/renders:0,c_max,retries,vsync_ok?"yes":"no");
    frames=renders=retries=r_sum=s_sum=r_max=c_sum=c_max=rows=0;t_report=t;}
  }
 }

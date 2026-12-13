@@ -12,7 +12,8 @@ ROOT = tempfile.mkdtemp(prefix='rx3-test-'); TB = ROOT + '/touch-bridge'
 subprocess.run(['gcc', '-O2', '-Wall', '-Wno-misleading-indentation', '-Wno-unused-function', '-DRX3_ROOT_PATH="%s"' % ROOT, '-o', TB, SRC], check=True)
 os.mkdir(ROOT + '/dev'); os.mkdir(ROOT + '/tmp')
 row = b'\x18\x18\x18\0' * 1280
-open(ROOT + '/dev/fb0', 'wb').write(row * 50 + bytes(1280 * 750 * 4))
+SNAP = 1280 * 800 * 4   # fb-frame.h: the finished frame is after the live picture
+open(ROOT + '/dev/fb0', 'wb').write(bytes(SNAP) + row * 50 + bytes(1280 * 750 * 4) + bytes(4096))
 for f in ('/dev/rx3-control', '/touch', '/priv'): os.mkfifo(ROOT + f)
 ctl, touch, priv = (os.open(ROOT + f, os.O_RDWR | os.O_NONBLOCK) for f in ('/dev/rx3-control', '/touch', '/priv'))
 conf = ROOT + '/rx3-settings.conf'
@@ -49,7 +50,7 @@ def screen(name):
         top[(25 * 1280 + 50) * 4:(25 * 1280 + 50) * 4 + 3] = b'\x95\x95\x95'
         for k in range({'shortcut': 147, 'utility': 87}[name]):
             o = ((8 + 2 * (k // 50)) * 1280 + 2 * (k % 50) + 100) * 4; top[o:o + 3] = b'\xff\xff\xff'
-    with open(ROOT + '/dev/fb0', 'r+b') as f: f.write(top)
+    with open(ROOT + '/dev/fb0', 'r+b') as f: f.seek(SNAP); f.write(top)
 def hold(p, s=0): down(*p, s); time.sleep(0.6); up(s)
 time.sleep(0.3)
 check('closed at start', state()['open'] == 0 and state()['text'][JOG] == '0.85'); keys()

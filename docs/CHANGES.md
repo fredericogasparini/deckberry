@@ -359,6 +359,59 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
 - The screenshots and the scaling-filter comparison image, which showed the original interface, are gone.
 - Apart from comments, only the description of the `rx3` service and three messages of the PC tools changed.
 
+## Settings reaching the controller bridge
+
+- Fixed: on the Pi, `bridge-start.sh` passed only some settings to the controller bridge, so it never saw `RX3_RMX`
+  (the SETTINGS item: MIC LEVEL stayed the RMX level with the RMX off), `RX3_RMX_LEVEL_CC`, `RX3_CONTROLLER`, the
+  blink periods or the meter fall. It now passes every `RX3_*`. Checked on the PC with a fake `systemd-run`; not on a Pi.
+- The README's update steps now copy `rx3-settings.conf` too.
+
+## Updates and crashes
+
+- Fixed: `install.sh` (so also `install-rx3.sh --update`) rebuilt only the player shim: changes to the RMX or to
+  `patch-player.py` reached only a new installation. The new `build-player.sh` builds the patched player, the shim, the
+  RMX and `directfbrc` from the chroot's own copy of the firmware; `build-rootfs.sh` and `install.sh` both call it, and
+  the update backup now keeps those files too.
+- The controller bridge, the presenter and the touch bridge are started again if they crash (systemd
+  `Restart=on-failure`); the presenter now runs as its own unit, `rx3-present`. A program that keeps failing is given up
+  on after five tries.
+- Fixed: a race between the bridge's two threads when the pad mode changed could stop the controller or its lights.
+- Checked on the PC: `build-player.sh` on a temporary chroot gives the same player and RMX artwork as `build-rootfs.sh`
+  did; the restart settings with throwaway user units; the bridge with fed-in pad messages. Not on a Pi.
+
+## USB sticks, lighter work and tests
+
+- USB overlays: only the current and the previous `cow-*` folder of a stick are kept (each new export made another).
+- At start-up every partition of a stick is offered, as on hot-plug (only the first was). Both skip an EFI partition and
+  the disk the Pi itself runs from.
+- Sticks are mounted `nosuid,nodev`, and "Save logs to USB" refuses a `deckberry-logs` that is a link.
+- The player shim looks up the real `write()` once, and no longer measures audio peaks on the audio thread or writes the
+  list of key names at every start (nothing read either).
+- The touch bridge sleeps until there is input, unless a finger is down or it is waiting for something.
+- Removed: the fallbacks for a shim without frame snapshots, an unreachable RELOOP path in the controller bridge, and
+  the unused `fbdump.py`, `fft-check.py`, `wavstats.py` and `rx3-probe.sh`.
+- New tests: `pc/test-bridge.py` (MIDI in, player keys out) and `pc/test-shim.c` (search without accents, whole BPM),
+  whose calculations moved to `handoff/shim-logic.h`.
+- Checked on the PC: all tests, the ARM shim and host programs compile, one frame drawn by the new presenter, the stick
+  changes with stand-in folders and commands. Not in the emulator with the player, not on a Pi.
+
+## New look for the RMX and the buttons in the picture
+
+- RMX row: the key, OVERDUB over HOLD, KICK SNARE over CLAP HI HAT, the tempo, and an X-PAD of five cells (1/8 to 2/1
+  beat, the other way round from before) in place of the LED dots. Grey lines, and the player's orange for what is on.
+- Turning OVERDUB off now clears the loop. The X (clear) button is gone, and with it the X-PAD changing the speed of a
+  recorded loop.
+- The second page: AUTO | TAP, QUANTIZE, back, and `/2 - tempo + x2`.
+- The deck screen's effects panel is redrawn (design by the maintainer): effect name (blue while BEAT FX is on), beat or
+  %, BPM, QUANTIZE, the channel, then COLOR FX. The msec line is gone, and COLOR FX left the "Bars" row of the deck
+  boxes. A tap on a control goes to where the player draws it. The maintainer saw it working in the emulator.
+- The log says when the LED table is still missing after 10 s (one PC run never found it: no lights, cause unknown), and
+  the COLOR FX name no longer waits for that table.
+- VINYL, SLIP and Q have one width; EJECT says `HOLD 2 s`, lettered like the player's button above it.
+- New test `pc/test-rmx.c`: what each cell of the row draws and what a touch does.
+- Checked on the PC: that test under qemu; the maintainer saw the new row working in the emulator (before the X-PAD
+  lengths changed to 1/8 - 2/1). Taps on the effects panel and every BEAT FX one by one: not checked. Not on a Pi.
+
 ## Still to check on a Pi
 
 - The 1024x600 HDMI panel: EDID, `RX3_DISPLAY=hdmi` and the USB touch axes.

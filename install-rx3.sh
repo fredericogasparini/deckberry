@@ -79,7 +79,9 @@ mkdir -p "$backup/binaries" "$backup/runtime" "$backup/config"
 for f in rx3-fb-present rx3-touch-bridge; do
  [ ! -e "$RX3_BINDIR/$f" ] || cp -p "$RX3_BINDIR/$f" "$backup/binaries/"
 done
-[ ! -e "$RX3_ROOT/lib/fbshim.so" ] || cp -p "$RX3_ROOT/lib/fbshim.so" "$backup/runtime/"
+for f in lib/fbshim.so lib/librx3_rmx.so root/pdj/rbp-pi etc/directfbrc; do
+ [ ! -e "$RX3_ROOT/$f" ] || cp -p "$RX3_ROOT/$f" "$backup/runtime/"
+done
 for f in /etc/systemd/system/rx3.service /etc/udev/rules.d/9*-rx3*.rules; do
  [ ! -f "$f" ] || cp -p "$f" "$backup/config/"
 done

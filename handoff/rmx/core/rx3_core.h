@@ -97,21 +97,22 @@ void rx3_audio_stop(void);
 
 /* ---- the screen (rx3_screen.c): one row of controls across the BEAT FX / X-PAD strip, shown by the BEAT FX tab ----
  * Every widget is touched as a slider (landing, moves and lift reach slider_set) and painted by `paint` with the brush.
- * Brush coordinates: x in screen pixels, y in the strip's window (control band RX3_PAD_BRUSH_TOP .. _BOTTOM; a box may
- * reach the strip's margins, 0 .. 80). box fills a rectangle (RGB888); text draws printable ASCII centred in x1..x2,
- * each letter whole or not at all: ink 0 light lettering for a dark face, 1 dark lettering for a bright face. */
-#define RX3_PAD_BRUSH_TOP 21
-#define RX3_PAD_BRUSH_BOTTOM 59
+ * Brush coordinates: x in screen pixels, y in the strip's window (controls RX3_PAD_BRUSH_TOP .. _BOTTOM). box fills a
+ * rectangle (RGB888); text draws printable ASCII centred in x1..x2 and on the line cy, each letter whole or not at all:
+ * ink 0 light lettering on a dark face, 1 dark on a bright one, 2 light on orange. */
+#define RX3_PAD_BRUSH_TOP 8
+#define RX3_PAD_BRUSH_BOTTOM 72
 struct rx3_pad_brush {
     void (*box)(int x1, int y1, int x2, int y2, uint32_t rgb888);
-    void (*text)(int x1, int x2, const char *ascii, unsigned int ink);
-    uint32_t frame, face;
+    void (*text)(int x1, int x2, int cy, const char *ascii, unsigned int ink);
 };
+struct rx3_pad_cell { int x1, x2; };     /* on the screen; x2 < x1: no control here */
 struct rx3_pad_row {
     unsigned char count;
-    const unsigned char *weights;           /* each widget's share of the row's width */
-    /* Touch thread: the finger's x as 0..RX3_PAD_SLIDER_MAX of the widget; `committed` on the lift. */
-    void (*slider_set)(unsigned int widget, unsigned int value, unsigned int committed);
+    const struct rx3_pad_cell *cells;       /* where each widget sits */
+    /* Touch thread: the finger's x as 0..RX3_PAD_SLIDER_MAX of the widget; `lower` when it landed in the lower half of
+       the row; `committed` on the lift. */
+    void (*slider_set)(unsigned int widget, unsigned int value, unsigned int lower, unsigned int committed);
     /* Touch thread, while a finger is held: pixels above (negative) or below where it landed; 0 on the lift. */
     void (*vertical)(unsigned int widget, int offset);
     /* Watcher thread: nonzero when the row wants repainting. */

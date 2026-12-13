@@ -79,7 +79,7 @@ static void pace_frame(int changed_rows){
 static void frame_done(void){
  if(!fbmap){if(fbmap_tried)return;fbmap_tried=1;int fd=open("/dev/fb0",2);if(fd<0)return;
   long size=lseek(fd,0,2);void *m=size>=RX3_FB_FILE_BYTES?mmap(0,RX3_FB_FILE_BYTES,3,1,fd,0):(void*)-1;close(fd);
-  if(m==(void*)-1){logtext("RX3 frames: /dev/fb0 has no snapshot area (old mount-rx3.sh?); the presenter polls the live picture\n");return;}
+  if(m==(void*)-1){logtext("RX3 frames: /dev/fb0 has no snapshot area (old mount-rx3.sh?); the presenter cannot show it\n");return;}
   if(fw_depth()==16){void *a=mmap(0,RX3_FB_W*RX3_FB_H*2,3,0x22,-1,0);   /* MAP_PRIVATE|MAP_ANONYMOUS */
    if(a==(void*)-1){logtext("RX3 frames: no memory for the 16-bit shadow\n");return;}shadow16=a;}
   logdec("RX3 frames: firmware draws at bpp ",fw_depth());
@@ -130,7 +130,7 @@ extern int readlink(const char *, char *, unsigned);
 extern int snprintf(char *, unsigned, const char *, ...);
 extern int strcmp(const char *, const char *);
 int write(int fd, const void *buf, unsigned size){
- int (*real_write)(int,const void*,unsigned)=dlsym((void*)-1,"write");
+ static int (*real_write)(int,const void*,unsigned);if(!real_write)real_write=dlsym((void*)-1,"write");
  int result=real_write(fd,buf,size);
  int saved_errno=errno;
  if(result==(int)size && (size==2 || size==3)){
@@ -198,7 +198,7 @@ static unsigned long lock_owner;static int lock_depth;
 static void lk(void){unsigned long me=pthread_self();if(lock_owner==me){lock_depth++;return;}pthread_mutex_lock(pcm_mutex);lock_owner=me;lock_depth=1;}
 static void ulk(void){if(--lock_depth==0){lock_owner=0;pthread_mutex_unlock(pcm_mutex);}}
 struct outpcm {void *fw,*real;const char *target;int mode,format,channels;unsigned rate,periods;unsigned long period;
- void *swp;int lost,peak_val,peak_n;long long last_write,next_due;};
+ void *swp;int lost;long long last_write,next_due;};
 static struct outpcm outs[4];
 static long long last_reopen;
 static struct outpcm *out_of(void *pcm){for(int i=0;i<4;i++)if(pcm==(void*)&outs[i]&&outs[i].fw)return &outs[i];return 0;}
@@ -311,7 +311,6 @@ static void pace(struct outpcm *o,unsigned long frames){
  o->next_due+=(unsigned)(frames*10000u/(rate/100u));   /* 32-bit maths: no libgcc division helper in this -nostdlib shim */
  if(o->next_due>t)usleep((unsigned)(o->next_due-t));
 }
-/* Audio peak meter: loudest sample written to each output, reported every 256 writes to /tmp/rx3-audio-peaks. */
 /* Last time the firmware's audio thread wrote an output (it writes continuously, silence included); control-shim.c
    logs when this stops, which is how a crash loop in that thread shows up. */
 long long rx3_last_audio_write;
@@ -321,13 +320,7 @@ long snd_pcm_writei(void *pcm,const void *buf,unsigned long frames){
  lk();
  struct outpcm *o=out_of(pcm);
  if(o)rx3_last_audio_write=now_us();
- if(o){unsigned long n=frames*2;int m=o->peak_val;int f=o->format;
-  if(f==6||f==10){const int *s=buf;for(unsigned long i=0;i<n;i++){int v=s[i];if(f==6)v=(int)((unsigned)v<<8)>>16;else v>>=16;if(v<0)v=-v;if(v>m)m=v;}}   /* S24_LE in 32-bit words, S32_LE */
-  else{const short *s=buf;for(unsigned long i=0;i<n;i++){int v=s[i];if(v<0)v=-v;if(v>m)m=v;}}
-  o->peak_val=m;
-  if(++o->peak_n>=256){o->peak_n=0;char line[64];int k=0;const char *t=o->target;while(*t&&k<20)line[k++]=*t++;line[k++]=' ';line[k++]='f';line[k++]='0'+f%10;line[k++]=' ';
-   char num[8];int d=0;int x=m;do{num[d++]='0'+x%10;x/=10;}while(x);while(d)line[k++]=num[--d];if(o->lost){const char *l=" lost";while(*l)line[k++]=*l++;}line[k++]='\n';
-   int fd=open("/tmp/rx3-audio-peaks",01|0100|02000,0644);if(fd>=0){write(fd,line,k);close(fd);}o->peak_val=0;}
+ if(o){
   if(o->lost){
    long long t=now_us();
    if(t-last_reopen>=500000){last_reopen=t;reopen_outputs();}

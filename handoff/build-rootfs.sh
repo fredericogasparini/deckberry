@@ -34,19 +34,7 @@ echo "== player + gui + settings"
 mkdir -p $R/root/pdj $R/root/gui $R/root/settings $R/root/rbp $R/tmp $R/var/tmp $R/media/usb1 $R/media/usb2 $R/media/usb3 $R/media/usb4 $R/mnt
 rsync -a $X/player/pdj/ $R/root/pdj/
 rsync -a $X/gui/ $R/root/gui/
-echo "== patched player"
-mkdir -p $H/pi-runtime
-cp -f $X/player/pdj/rbp $H/pi-runtime/rbp
-cd $H && python3 patch-player.py && cp -f rbp-pi $R/root/pdj/rbp-pi && chmod 755 $R/root/pdj/rbp-pi
-echo "== shim"
-cd $H && arm-linux-gnueabi-gcc -march=armv7-a -mfpu=neon -mfloat-abi=softfp -shared -fPIC -O2 -fomit-frame-pointer -fno-builtin -nostdlib -o $R/lib/fbshim.so fbshim.c control-shim.c
-echo "== RMX (rmx/README.md): librx3_rmx.so, its artwork (from the player's own imagedata.dat) and its drum sounds"
-cd $H && arm-linux-gnueabi-gcc -std=gnu11 -march=armv7-a -mfpu=neon -mfloat-abi=softfp -shared -fPIC -O2 -fomit-frame-pointer \
-  -fno-builtin -nostdlib -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o $R/lib/librx3_rmx.so \
-  rmx/core/rx3_hooks.c rmx/core/rx3_input.c rmx/core/rx3_audio.c rmx/core/rx3_screen.c rmx/roll/rx3_rmx.c -lgcc
-mkdir -p $R/root/pdj/rmx
-python3 rmx/make-assets.py $X/gui/pset/imagedata/imagedata.dat $R/root/pdj/rmx
-cp -f rmx/sounds/*.wav $R/root/pdj/rmx/
+"$H/build-player.sh"
 echo "== logo: the project's, in place of the one on the empty deck screen"
 python3 replace-logo.py $X/gui/pset/imagedata/imagedata.dat $R/root/gui/pset/imagedata/imagedata.dat
 echo "== disable vendor GPU driver (software DirectFB)"
@@ -101,20 +89,4 @@ echo "== version files"
 echo "1.19" > $R/tmp/smdj.rev; echo "1.19 [1.19:1.19]" > $R/tmp/smdj2.rev
 echo "== asound.conf"
 cp -f $H/asound.conf $R/etc/asound.conf
-echo "== directfbrc"
-# The depth must match the player's own layer format (patch-player.py, RX3_FW_BPP) or DirectFB refuses the layer.
-if [ "${RX3_FW_BPP:-16}" = 16 ]; then DFB_DEPTH='depth=16
-pixelformat=RGB16'; else DFB_DEPTH='depth=32
-pixelformat=ARGB'; fi
-cat > $R/etc/directfbrc <<DFB
-system=fbdev
-fbdev=/dev/fb0
-no-vt
-no-vt-switch
-no-cursor
-no-sighandler
-no-deinit-check
-mode=1280x800
-$DFB_DEPTH
-DFB
 echo "== done"; du -sh $R

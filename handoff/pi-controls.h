@@ -111,6 +111,19 @@ static int ui_count(const unsigned char *fb,int x0,int y0,int x1,int y1,int whit
  int n=0;for(int y=y0;y<y1;y+=2)for(int x=x0;x<x1;x+=2){const unsigned char *p=ui_px(fb,x,y);
   n+=white?(p[0]>170&&p[1]>170&&p[2]>170):(p[0]<8&&p[1]<8&&p[2]<8);}
  return n;}
+/* The effects panel of the deck screen (BEAT FX and COLOR FX), redrawn by the presenter over the player's own. A tap on
+   one of its controls goes to where the player draws that control. */
+#define FX_X 1090
+#define FX_Y 57
+#define FX_W 180
+#define FX_H 307
+static int fx_here(const unsigned char *fb){return fb&&ui_grey(ui_px(fb,1095,62),48,4)&&ui_grey(ui_px(fb,1095,222),33,4)&&ui_grey(ui_px(fb,1095,350),33,4);}
+/* 0: not on the panel. 1: on it, with *ty the player's own row for that control, -1 where the player has none. */
+static int fx_touch(int x,int y,int *tx,int *ty){
+ static const short r[][3]={{99,136,118},{146,212,243},{222,246,338},{249,278,186}};   /* drawn top, bottom, the player's */
+ if(x<FX_X||x>=FX_X+FX_W||y<FX_Y||y>=FX_Y+FX_H)return 0;
+ *tx=1180;*ty=-1;for(int i=0;i<4;i++)if(y>=r[i][0]&&y<r[i][1])*ty=r[i][2];
+ return 1;}
 /* Deck buttons VINYL / SLIP / Q (after wilfredilagan/full-touch-ui-xdj-rx3, MIT, which has VINYL / SLIP / MT): at
    the right end of each deck's title bar on the deck screen (bar y 584-633, deck 1 x 106-628, deck 2 640 px right).
    A tap holds the deck's own key (JOG MODE, SLIP, QUANTIZE) while the finger is down; the presenter lights a button
@@ -119,7 +132,7 @@ enum {DB_VINYL,DB_SLIP,DB_Q,DB_N};
 static const int db_key[DB_N]={0x4104,0x4110,0x410b};
 static const int db_led[DB_N]={3,11,12};
 static const char *const db_label[DB_N]={"VINYL","SLIP","Q"};
-static const int db_w[DB_N]={60,50,40};
+static const int db_w[DB_N]={60,60,60};
 #define DB_Y 588
 #define DB_H 42
 #define DB_GAP 4

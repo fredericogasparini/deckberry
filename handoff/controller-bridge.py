@@ -81,7 +81,7 @@ def analog(key, ch, v): send(key, 4, ch, 0, v)
 # firmware's own 1280x800 picture is self-correcting, unlike tracking screen changes we cannot all see.
 FW_FB = ROOT + '/dev/fb0'
 # The shim's 32-bit snapshot of the last finished frame (fb-frame.h: after the 1280x800x4 live area), which stays 32-bit
-# when the firmware draws at 16 bpp. An older shim has no snapshot: read the live picture then.
+# when the firmware draws at 16 bpp.
 FW_SNAP = 1280 * 800 * 4
 # Pi-tested 5 Nov 2026: only these two label regions remain stable on the main deck.
 # Actual white-pixel counts: deck 75/75; library 204/0. The old additional
@@ -91,11 +91,10 @@ def deck_showing():
     try: fd = os.open(FW_FB, os.O_RDONLY)
     except OSError: return False
     try:
-        base = FW_SNAP if os.fstat(fd).st_size >= 2 * FW_SNAP + 4096 else 0
         for (x0, y0, x1, y1), expect in DECK_LABELS:
             lit = 0
             for y in range(y0, y1):
-                row = os.pread(fd, (x1 - x0) * 4, base + (y * 1280 + x0) * 4)   # BGRX
+                row = os.pread(fd, (x1 - x0) * 4, FW_SNAP + (y * 1280 + x0) * 4)   # BGRX
                 lit += sum(1 for k in range(0, len(row) - 3, 4) if row[k] > 170 and row[k + 1] > 170 and row[k + 2] > 170)
             if abs(lit - expect) > expect // 4: return False
         return True
@@ -241,42 +240,6 @@ def note(status, n, vel):
         return
     if ch in (0, 1):
         deck = ch + 1
-        if n == 0x4D and ctl_id in PAD_BANKS:
-            press(K['reloop'], deck, down)
-            return
-        if n == 0x4D:  # RELOOP/EXIT on the other profiles: EXIT a loop, or start a 4-beat loop when none runs
-            if not down:
-                return
-            if not firmware_leds.read():
-                # Keep original behaviour if loop state is unavailable.
-                press(K['reloop'], deck, True)
-                time.sleep(0.08)
-                press(K['reloop'], deck, False)
-                return
-
-            leds = firmware_leds.data
-            def loop_on(led_id):
-                offset = 16 + (led_id * 2 + deck - 1) * 8
-                return leds[offset] and leds[offset + 1] in (2, 3)
-
-            if loop_on(7) or loop_on(8):
-                # Existing loop: EXIT.
-                press(K['reloop'], deck, True)
-                time.sleep(0.08)
-                press(K['reloop'], deck, False)
-            else:
-                # No active loop: use BEAT LOOP pad 5.
-                was_mode = pad_mode[deck]
-                if was_mode != 0x6D:
-                    select_pad_mode(deck, 0x6D)
-                    time.sleep(0.12)
-                press(PAD[4], deck, True)
-                time.sleep(0.08)
-                press(PAD[4], deck, False)
-                if was_mode != 0x6D:
-                    time.sleep(0.12)
-                    select_pad_mode(deck, was_mode)
-            return
         name = DECK_NOTES.get(n)
         if name == 'loopin' and ctl_id == 'flx4':
             if physical_loop_in[deck] != down:
@@ -502,7 +465,8 @@ def pad_bank_active(feedback, bank, deck):
 
 def select_pad_mode(deck, n):
     pad_mode[deck] = n; show_pad_mode(deck); remember()
-    for k in [k for k in led_sent if k[0] == 0x97 + 2 * (deck - 1)]: del led_sent[k]   # the new layer's pads: resend
+    for k in list(led_sent):                # the new layer's pads: resend (the LED thread drops these keys too)
+        if k[0] == 0x97 + 2 * (deck - 1): led_sent.pop(k, None)
     banks = PAD_BANKS.get(ctl_id, {})
     if n in banks:
         bank = banks[n]
@@ -673,6 +637,7 @@ def led_loop():
     if RMX_LEVEL_CC >= 0: rmx_arm()
     while True:
         time.sleep(0.03)
+        cfx_publish()                           # the effect's name shows even without the LED table
         if not firmware_leds.read(): continue
         now = time.time()
         led_set(0x96, 0x63, firmware_leds.lit(MASTER_CUE_LED, 1, now=now))
@@ -701,7 +666,7 @@ def led_loop():
                         led_set(status, old_base + i, False)
                 for k in list(led_sent):
                     if k[0] == status:
-                        del led_sent[k]
+                        led_sent.pop(k, None)
                 previous_pad_layer[d] = base
             if base is None: continue
             pads_active = bank is None or pad_bank_active(firmware_leds, bank, d)
@@ -716,7 +681,7 @@ if not CTL.get('trial'):
 # (cfx_toggle) and SHIFT + SMART CFX picks the next one.
 CFX = [0x50a6, 0x50a1, 0x50a2, 0x50a3, 0x50a4, 0x50a5]
 CFX_NAMES = ['FILTER', 'SPACE', 'DUB', 'SWEEP', 'NOISE', 'CRUSH']
-# The presenter shows the chosen effect and whether it is on in the deck boxes (fb-present.c), from this file.
+# The presenter shows the chosen effect and whether it is on in the effects panel (fb-present.c), from this file.
 CFX_STATE = ROOT + '/tmp/rx3-cfx'
 cfx_shown = [None]
 def cfx_publish():

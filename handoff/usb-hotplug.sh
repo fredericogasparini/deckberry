@@ -3,6 +3,11 @@
 . "$(dirname "$(readlink -f "$0")")/rx3-env.sh"
 ACTION=$1; DEV=$2; H=$RX3_HOME; R=$RX3_ROOT; U=$RX3_USB; PART=$(basename "$DEV")
 pgrep -x rbp-pi >/dev/null || exit 0
+if [ "$ACTION" = add ]; then
+  # Not the hidden EFI partition some computers put on a stick, nor the Pi's own disk when it starts from USB.
+  case "$(lsblk -dno PARTTYPE "$DEV" 2>/dev/null)" in c12a7328-f81f-11d2-ba4b-00a0c93ec93b|0xef) exit 0;; esac
+  ! findmnt -rn -S "$DEV" -o TARGET | grep -qE '^/($|boot)' || exit 0
+fi
 exec 9>/run/rx3-usb.lock; flock -w 30 9 || exit 1     # children must not inherit fd 9 (fuse-overlayfs daemonizes)
 lower_of(){ findmnt -n -o SOURCE $U/$1/lower 2>/dev/null; }
 case "$ACTION" in

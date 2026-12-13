@@ -5,7 +5,11 @@
 . "$(dirname "$(readlink -f "$0")")/rx3-env.sh"
 systemctl is-active -q rx3-bridge.service && exit 0
 systemctl reset-failed rx3-bridge.service 2>/dev/null
-exec systemd-run --quiet --unit=rx3-bridge --collect -p User="$RX3_USER" -p WorkingDirectory="$RX3_HOME" \
+# A systemd-run unit inherits nothing: pass every RX3_* setting, exported by rx3-env.sh or only set in rx3.conf.
+ENVS=()
+for v in $(compgen -v RX3_); do ENVS+=(-E "$v=${!v}"); done
+# Restart=: a crash mid-set brings it back (it carries on from its saved state); with no controller it gives up after
+# five tries, and controller-hotplug.sh starts it again.
+exec systemd-run --quiet --unit=rx3-bridge --collect -p Restart=on-failure -p User="$RX3_USER" -p WorkingDirectory="$RX3_HOME" \
   -p StandardOutput=append:"$RX3_LOGDIR/rx3-controller.log" -p StandardError=append:"$RX3_LOGDIR/rx3-controller.log" \
-  -E RX3_BRIDGE_LOG="$RX3_BRIDGE_LOG" -E RX3_JOG_SCALE="$RX3_JOG_SCALE" -E RX3_JOG_DEADZONE="$RX3_JOG_DEADZONE" \
-  -E RX3_XFADER_CURVE="$RX3_XFADER_CURVE" -E RX3_ROOT="$RX3_ROOT" /usr/bin/python3 "$RX3_HOME/controller-bridge.py"
+  "${ENVS[@]}" /usr/bin/python3 "$RX3_HOME/controller-bridge.py"
