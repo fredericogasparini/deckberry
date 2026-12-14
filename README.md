@@ -160,7 +160,7 @@ saves them in `handoff/rx3-settings.conf`, which overrides both; delete that fil
 
 On the touch screen: the side column (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU; without spare width,
 as at 1280x800, a top bar with the same six), VINYL / SLIP / Q in
-each deck's title bar, the effects panel (BEAT FX and COLOR FX) on the deck screen, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, Bluetooth speaker, SHORTCUT, UTILITY, restart, turn off), and the
+each deck's title bar, the effects panel (BEAT FX and COLOR FX) on the deck screen, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, Bluetooth speaker, master recording, SHORTCUT, UTILITY, restart, turn off), and the
 RMX: the BEAT FX tab becomes a remix row (rolls, drum sounds, OVERDUB, KEY).
 
 ## Bluetooth speaker
@@ -197,7 +197,7 @@ maths. `pc/flx4-meter-sweep.py` finds the CC values that light the controller's 
 
 A Pi without a display yet: `sh pc/pi-view.sh admin@pi.local` shows its firmware screen in the same window on the PC
 (over passwordless SSH, about 5 frames a second), and a click there is a touch on the Pi. The touch buttons are not
-drawn in it, but tapping where they sit works (the top bar: SOURCE at the top, just left of the recording timer).
+drawn in it, but tapping where they sit works (the top bar: SOURCE at the top, right of the middle).
 
 ## Firmware is not included
 

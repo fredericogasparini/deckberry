@@ -132,7 +132,7 @@ static unsigned int rmx_aux_mode(void) { return rmx_set.mode == RMX_MODE_AUX; }
 
 static void rmx_lock_take(void)
 {
-    while (__atomic_exchange_n(&rmx_lock, 1u, __ATOMIC_ACQUIRE)) { }
+    while (__atomic_exchange_n(&rmx_lock, 1u, __ATOMIC_ACQUIRE)) usleep(50);   /* a real-time thread must let the holder run */
 }
 static void rmx_lock_drop(void) { __atomic_store_n(&rmx_lock, 0u, __ATOMIC_RELEASE); }
 

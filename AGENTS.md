@@ -33,6 +33,7 @@ card and a 1024x600 HDMI panel with USB touch. User-facing docs: [README.md](REA
 | `handoff/patch-player.py` | Static patches to the player binary (`rbp` → `rbp-pi`): clock, drawing depth (`RX3_FW_BPP`), GPIO stubs, audio profile |
 | `handoff/fb-present.c`, `pi-controls.h`, `scale-kernel.h` | Host-side presenter: scales the snapshot to the panel, draws the side column and in-picture buttons, recognises the firmware's screens from pixels |
 | `handoff/rx3-bt.py`, `bt-tee.h` | The Bluetooth speaker: the shim's copy of the master (FIFO), pairing with `bluetoothctl`, playing through BlueALSA |
+| `handoff/rx3-rec-stop.sh` | Lets a recording finish before the player is stopped |
 | `handoff/settings-ui.h`, `rx3-settings.sh` | The SETTINGS list: its items, geometry and file (both C programs); the safe reader of `rx3-settings.conf` |
 | `handoff/touch-bridge.c` | Touch/mouse → the firmware's touch device, and the side column's buttons |
 | `handoff/controller-bridge.py`, `controllers.py` | MIDI from the controller → firmware keys; firmware LEDs → controller lights and meters |

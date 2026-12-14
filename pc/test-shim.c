@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,6 +28,22 @@ static void test_bt_tee(void){
 }
 #include "../handoff/shim-logic.h"
 
+static void test_rec_folder(void){
+ char d[]="/tmp/rx3-test-rec-XXXXXX",dir[64],f[128];assert(mkdtemp(d));snprintf(dir,sizeof dir,"%s/PIONEER REC",d);
+ assert(rec_folder(dir)&&!access(dir,F_OK));   /* a new stick: the folder is made */
+ for(int k=1;k<=11;k++){                        /* cut off again and again: each one is kept */
+  snprintf(f,sizeof f,"%s/RECTMP.WAV",dir);FILE *o=fopen(f,"w");assert(o);fprintf(o,"%d",k);fclose(o);
+  assert(rec_folder(dir)&&access(f,F_OK));}
+ for(int k=1;k<=11;k++){int v=0;snprintf(f,sizeof f,"%s/UNFINISHED%02d.WAV",dir,k);FILE *i=fopen(f,"r");assert(i&&fscanf(i,"%d",&v)==1&&v==k);fclose(i);unlink(f);}
+ rmdir(dir);rmdir(d);
+}
+static void test_stick_path(void){
+ const char *m="rootfs / rootfs rw 0 0\n/dev/sda1 /media/usb1/sda1 vfat rw 0 0\n/dev/sdb2 /media/usb2/sdb2 exfat rw 0 0\n";
+ char p[64];
+ assert(stick_path(m,1,p,sizeof p)&&!strcmp(p,"/media/usb1/sda1"));
+ assert(stick_path(m,2,p,sizeof p)&&!strcmp(p,"/media/usb2/sdb2"));
+ assert(!stick_path("tmpfs /tmp tmpfs rw 0 0\n",1,p,sizeof p));
+}
 int main(void){
  uint16_t in[]={'n','i',0xF1,'o',0xE9,0xD7,0x178,0x4E2D,0,'x'},out[10];
  assert(shape_folded(out,in,10)==8);
@@ -46,7 +63,7 @@ int main(void){
   }
  }
  assert(whole_bpm_slider(0.f,124,&range[0])==0.f);
- test_bt_tee();
+ test_bt_tee();test_stick_path();test_rec_folder();
  puts("test-shim: ok");
  return 0;
 }

@@ -240,8 +240,8 @@ if [ "${1:-}" = deps ]; then
   sudo apt update
   sudo apt install -y fuse-overlayfs uhubctl exfatprogs alsa-utils python3-pil python3-cryptography \
                       gcc build-essential gcc-arm-linux-gnueabi rsync p7zip-full \
-                      libfreetype6-dev libdrm-dev pkg-config fonts-liberation fonts-dejavu-core gpiod \
-                      bluez bluez-alsa-utils || exit 1
+                      libfreetype6-dev libdrm-dev pkg-config fonts-liberation fonts-dejavu-core gpiod || exit 1
+  sudo apt install -y bluez bluez-alsa-utils || echo "No Bluetooth speaker: bluez or bluez-alsa-utils did not install." >&2
   echo "Done. Now run: ./install.sh doctor"
   exit 0
 fi

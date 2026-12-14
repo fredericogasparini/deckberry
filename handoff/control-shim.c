@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <string.h>
+extern int mkdir(const char*,unsigned);extern int rename(const char*,const char*);
 #include "shim-logic.h"
 extern int close(int);
 extern char *program_invocation_short_name;
@@ -131,6 +132,7 @@ static void watch_audio(void){
   if(fd>=0){if(now_stalled)write(fd,"stopped\n",8);else write(fd,"ok\n",3);close(fd);}}
  stalled=now_stalled;
 }
+static void watch_record(void);
 static void put_dec(char *m,int *k,unsigned v,int hex){char d[12];int q=0;do{d[q++]="0123456789abcdef"[v%(hex?16:10)];v/=hex?16:10;}while(v);while(q)m[(*k)++]=d[--q];}
 static void *led_thread(void *unused){
  const unsigned char *mgr=0;int tries;
@@ -138,7 +140,8 @@ static void *led_thread(void *unused){
   if(tries==4&&!mgr){const char w[]="RX3 LEDs: LedManager not found yet after 10 s: no button lights so far\n";write(2,w,sizeof(w)-1);}
   if(tries==30&&!mgr){char m[96];int k=0;const char *t="RX3 LEDs: LedManager not found (maps ";while(*t)m[k++]=*t++;
    unsigned v[3]={nregions,scanned,hits};for(int j=0;j<3;j++){char d[12];int q=0;unsigned x=v[j];do{d[q++]='0'+x%10;x/=10;}while(x);while(q)m[k++]=d[--q];m[k++]=j<2?'/':')';}
-   m[k++]='\n';write(2,m,k);return 0;}}
+   m[k++]='\n';write(2,m,k);
+   for(;;){usleep(100000);watch_audio();watch_record();}}}
  {/* Which LedManager, after how many scans: a wrong pick (a stale copy on the heap) would show as a table that never
      changes, so the address and the counts are worth having in the log. */
   char m[160];int k=0;const char *t="RX3 LEDs: publishing the panel LEDs to /tmp/rx3-leds (LedManager 0x";while(*t)m[k++]=*t++;
@@ -149,7 +152,7 @@ static void *led_thread(void *unused){
  static unsigned char a[16+LED_IDS*2*8+16],b[sizeof(a)],last[sizeof(a)];unsigned seq=0;
  a[0]='R';a[1]='X';a[2]='L';a[3]='1';a[8]=LED_IDS;
  for(;;){
-  usleep(20000);watch_audio();
+  usleep(20000);watch_audio();watch_record();
   /* The firmware clears and refills the table every 20 ms; publish only a state seen twice in a row. */
   snapshot_leds(mgr,a+0);usleep(1500);for(int k=0;k<16;k++)b[k]=a[k];snapshot_leds(mgr,b);
   if(memcmp(a+16,b+16,LED_IDS*2*8))continue;
@@ -182,6 +185,53 @@ static void apply_quantize(void){
  const char m1[]="RX3 quantize: both decks on\n",m0[]="RX3 quantize: both decks off\n";
  if(on)write(2,m1,sizeof(m1)-1);else write(2,m0,sizeof(m0)-1);
 }
+/* ---- Master record ---- (key 0xFFFB; channel 1 or 2: start on that stick, 0: stop). The player has its own recorder
+   (mixerengine::WavWriter); no key or panel of ours reached it. DjEngineIF's prepareRecording (0x4f8dc),
+   startRecording (0x4f994), stopRecording (0x4fad0) and getRecordingStatus (0x4fc0c) use the engine's one mixer
+   whatever "this" is. prepareRecording takes the folder itself, which must exist. The recorder writes RECTMP.WAV there
+   and renames it REC001.WAV... once it is closed; only then does the status go back to 0. */
+extern int pthread_detach(unsigned long);
+static volatile int rec_port,rec_starting;   /* the stick of the last START */
+static int recording(void){return *(void *volatile *)0x011493c0&&(((int(*)(void*))0x4fc0c)(0)&255);}
+static void rec_stop(void){((void(*)(void*))0x4fad0)(0);}
+/* On its own thread: a slow stick must not hold up the keys and the jog. */
+static void *rec_start(void *port){
+ char mounts[2048],dir[96];int fd=open("/proc/mounts",0),n=fd<0?0:read(fd,mounts,sizeof(mounts)-1);
+ if(fd>=0)close(fd);
+ mounts[n>0?n:0]=0;
+ if(!stick_path(mounts,(int)(intptr_t)port,dir,64)){const char m[]="RX3 record: no stick in that slot\n";write(2,m,sizeof(m)-1);rec_starting=0;return 0;}
+ strcat(dir,"/PIONEER REC");
+ if(!rec_folder(dir)){const char m[]="RX3 record: an unfinished recording is in the way\n";write(2,m,sizeof(m)-1);rec_starting=0;return 0;}
+ rec_port=(int)(intptr_t)port;
+ ((void(*)(void*,const char*,int))0x4f8dc)(0,dir,0);   /* 0: the stick is not write-protected */
+ ((void(*)(void*))0x4f994)(0);                          /* after it in the recorder's own queue */
+ rec_starting=0;return 0;
+}
+static void rec_command(int port){
+ if(!*(void *volatile *)0x011493c0)return;
+ if(!port){rec_stop();return;}
+ if(recording()||rec_starting)return;
+ unsigned long t;rec_starting=1;if(pthread_create(&t,0,rec_start,(void*)(intptr_t)port))rec_starting=0;else pthread_detach(t);
+}
+/* fbshim.c, before a stick is unmounted (USB STOP): the firmware itself stops a recording only on USB2. */
+void rx3_rec_release(const char *path){   /* /media/usbN/... */
+ if(!recording()||path[10]-'0'!=rec_port)return;
+ rec_stop();for(int i=0;i<100&&recording();i++)usleep(100000);
+}
+/* A stick plugged into USB2 makes the firmware prepare the recorder for it, even in the middle of a recording, which then
+   could not be stopped. MixerEngine::prepareRecording (0x57744) with that check; 0x9c: the recorder is running. */
+static void prepare_when_idle(char *mixer,const char *path,int protected_){
+ char *w=*(char**)(mixer+84);if(w&&!w[0x9c])((void(*)(void*,const char*,int))0x5bc94)(w,path,protected_);
+}
+/* "1" while the recorder runs, in /tmp/rx3-rec; it can also stop by itself (stick full or ejected). */
+static void watch_record(void){
+ static int last=-1;
+ int on=recording()!=0;if(on==last)return;
+ int fd=open("/tmp/rx3-rec",O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd<0)return;
+ write(fd,on?"1\n":"0\n",2);close(fd);last=on;
+ const char a[]="RX3 record: recording\n",b[]="RX3 record: stopped\n";
+ if(on)write(2,a,sizeof(a)-1);else write(2,b,sizeof(b)-1);
+}
 static void *control_thread(void *unused){
  sleep(3);
  int fd=open("/dev/rx3-control",O_RDWR);
@@ -211,6 +261,7 @@ static void *control_thread(void *unused){
   if(c.key==0xFFFC){leave_cue_standby(c.channel);continue;}
   if(c.key==0xFFFF){query_state();continue;}
   if(c.key==0xFFFE){apply_quantize();continue;}
+  if(c.key==0xFFFB){rec_command(c.channel==1||c.channel==2?c.channel:0);continue;}
   if(c.key<0||c.key>65535||c.operation<0||c.operation>15||c.channel<0||c.channel>2)continue;
   sendkey(manager,c.key,c.operation,c.channel,c.value,c.analog,c.extra);
  }
@@ -272,6 +323,16 @@ static void install_tempo_whole(void){
  asm volatile("svc 0":"+r"(r0):"r"(r1),"r"(r2),"r"(r7):"memory");   /* cacheflush */
  const char m[]="RX3 tempo: the tempo fader moves in whole BPM\n";write(2,m,sizeof(m)-1);
 }
+static void install_prepare_when_idle(void){
+ volatile unsigned *f=(volatile unsigned*)0x57744;
+ if(f[0]!=0xe5900054u||f[1]!=0xe3500000u){const char m[]="RX3 record: prepareRecording is not the expected v1.19 code; left as it is\n";write(2,m,sizeof(m)-1);return;}
+ void *page=(void*)0x57000;
+ if(mprotect(page,0x1000,7)){const char m[]="RX3 record: cannot write the player's code\n";write(2,m,sizeof(m)-1);return;}
+ f[1]=(unsigned)(uintptr_t)prepare_when_idle;f[0]=0xe51ff004u;   /* ldr pc, [pc, #-4] */
+ mprotect(page,0x1000,5);
+ register long r0 asm("r0")=0x57744;register long r1 asm("r1")=0x5774c;register long r2 asm("r2")=0;register long r7 asm("r7")=0xf0002;
+ asm volatile("svc 0":"+r"(r0):"r"(r1),"r"(r2),"r"(r7):"memory");   /* cacheflush */
+}
 /* ---- The knob push on the last level of the library goes back ----
    The knob push (UiKey_EncoderPush, its call at 0x120410) and a touch on a list item (UiKey_TouchLayerDown) both run
    BrowseEnter (0x101b84): in a list of tracks (UiBrowseComm_IsTrackList 0x105e60, IsMemCueList 0x112d58,
@@ -304,5 +365,6 @@ __attribute__((constructor))static void start_control(void){
  install_search_fold();
  install_tempo_whole();
  install_browse_back();
+ install_prepare_when_idle();
  unsigned long thread;pthread_create(&thread,0,control_thread,0);
 }

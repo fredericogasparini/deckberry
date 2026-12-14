@@ -50,8 +50,8 @@ static void box(int x,int y,int w,int h,uint32_t c){for(int yy=y;yy<y+h;yy++)for
    sizes. Liberation Sans Regular matches them in shape, weight and width, so it is the first choice (DejaVu Sans is
    the fallback); sizes are given as the capital height. Each label is rendered once into a coverage mask and kept:
    the in-picture buttons are redrawn on every frame that touches their rows. */
-struct label{char s[24];int cap,w,h,top;unsigned char *a;};
-static struct label labels[48];static int nlabels,label_next;
+struct label{char s[96];int cap,w,h,top;unsigned char *a;};
+static struct label labels[128];static int nlabels,label_next;
 static double cap_em=0.72;   /* capital height / em of the face (set from its OS/2 table) */
 static const struct label *label_get(const char *s,int cap){
  static struct label uncached;   /* a label too long for the key: rendered every time, never matched */
@@ -236,9 +236,11 @@ static uint32_t mix(uint32_t a,uint32_t b,int k16){   /* k16/16 of b over a */
  uint32_t o=0;for(int s=0;s<24;s+=8){unsigned ca=(a>>s)&255,cb=(b>>s)&255;o|=((ca*(16-k16)+cb*k16)/16)<<s;}return o;}
 /* unit: pixels per icon unit (the icons span about 24 units). */
 static void icon_into(uint32_t *dst,int stride,int x,int y,int w,int h,int kind,uint32_t ink,uint32_t face,double unit){
- for(int yy=1;yy<h-1;yy++)for(int xx=1;xx<w-1;xx++){int k=0;
-  for(int sy=0;sy<4;sy++)for(int sx=0;sx<4;sx++){double u=(xx+(sx+0.5)/4-w/2.0)/unit,v=(yy+(sy+0.5)/4-h/2.0)/unit;k+=icon_hit(kind,u,v);}
-  if(k)dst[(size_t)(y+yy)*stride+x+xx]=mix(face,ink,k);}
+ static struct{int w,h;double unit;unsigned char *a;}ic[IC_CLOSE+1];   /* the coverage, kept: 16 samples a pixel */
+ if(!ic[kind].a||ic[kind].w!=w||ic[kind].h!=h||ic[kind].unit!=unit){free(ic[kind].a);if(!(ic[kind].a=calloc(w,h)))return;ic[kind].w=w;ic[kind].h=h;ic[kind].unit=unit;
+  for(int yy=1;yy<h-1;yy++)for(int xx=1;xx<w-1;xx++)for(int sy=0;sy<4;sy++)for(int sx=0;sx<4;sx++)
+   ic[kind].a[yy*w+xx]+=icon_hit(kind,(xx+(sx+0.5)/4-w/2.0)/unit,(yy+(sy+0.5)/4-h/2.0)/unit);}
+ for(int yy=1;yy<h-1;yy++)for(int xx=1;xx<w-1;xx++){int k=ic[kind].a[yy*w+xx];if(k)dst[(size_t)(y+yy)*stride+x+xx]=mix(face,ink,k);}
 }
 static void fw_icon(int x,int y,int w,int h,int kind,uint32_t ink,uint32_t face){icon_into(comp,FW_W,x,y,w,h,kind,ink,face,h/40.0);}
 static void fw_text(int cx,int cy,const char *s,int cap,uint32_t c){text_into(comp,FW_W,FW_W,FW_H,cx,cy,s,cap,c);}
@@ -385,6 +387,7 @@ static void bt_poll(int open){
  if(t<next&&open==was)return;
  was=open;next=t+(open==4?250000:1000000);
  if(!bt_read(RX3_ROOT_PATH "/tmp/rx3-bt",&bt))snprintf(bt.status,sizeof bt.status,"Bluetooth is not available");}
+static int rec_blink;       /* the red dot beside STOP, half a second on and off */
 static unsigned set_hash(const struct ui_state *st){   /* of all that shows; also wakes the main loop */
  bt_poll(st->set_open);
  meters_poll(st->set_open);if(!st->set_open)return 0;
@@ -392,6 +395,7 @@ static unsigned set_hash(const struct ui_state *st){   /* of all that shows; als
  while(p<e)h=(h^*p++)*16777619u;
  for(int i=0;i<AB_N;i++)for(const char *c=about[i];*c;c++)h=(h^(unsigned char)*c)*16777619u;
  h=(h^(unsigned)bt_dot)*16777619u;
+ {int r=0;while(set_items[r].action!=DO_REC)r++;rec_blink=st->set_open==1&&st->set_text[r][0]=='S'&&st->set_text[r][2]=='O'?(int)(now_us()/500000&1):0;}h=(h^(unsigned)rec_blink)*16777619u;
  for(size_t i=0;i<sizeof bt;i++)h=(h^((const unsigned char*)&bt)[i])*16777619u;
  h=(h^st->hold_progress)*16777619u;h=(h^(unsigned)(meter_temp+1)^(unsigned)(meter_cpu+1)<<10^(unsigned)(meter_ram+1)<<20)*16777619u;return h?h:1;}
 /* A button that is held: its own text, or the progress while the finger is on it. */
@@ -448,6 +452,14 @@ static void bt_draw(const struct ui_state *st){
  bt_button(BT_REFRESH_X,BT_BUTTON_Y,BT_BUTTON_W,st->set_zone==SZ_BT_REFRESH,"REFRESH");
  if(bt.status[0])fw_text_left(BT_REFRESH_X+BT_BUTTON_W+24,BT_BUTTON_Y+BT_BUTTON_H/2,bt.status,14,0x9a9a9a);   /* only what failed */
  uint32_t face=st->set_zone==SZ_CLOSE?UI_DOWN:UI_FILL;fw_button(BT_CLOSE_X,BT_Y+12,SET_CLOSE_W,48,face,1);fw_icon(BT_CLOSE_X+11,BT_Y+12,48,48,IC_CLOSE,UI_INK,face);}
+static int rec_writable(const char *dev){   /* dev: the Recording device row, "USB1" / "USB2"; usb-attach.sh makes the mark */
+ char p[160];if(strncmp(dev,"USB",3))return 1;
+ snprintf(p,sizeof p,RX3_ROOT_PATH "/tmp/rx3-labels/usb%c.rw",dev[3]);return !access(p,F_OK);}
+static const char *rec_label(int port){
+ static char l[24];char p[160];snprintf(p,sizeof p,RX3_ROOT_PATH "/tmp/rx3-labels/usb%d",port);FILE *f=fopen(p,"r");l[0]=0;
+ if(f){if(!fgets(l,sizeof l,f))l[0]=0;fclose(f);l[strcspn(l,"\n")]=0;}
+ char *o=l;for(char *c=l;*c;c++)if((*c&0xfe)==0xc2&&(c[1]&0xc0)==0x80){*o++=(char)(*c<<6|(c[1]&0x3f));c++;}else *o++=*c;   /* UTF-8 to Latin-1 */
+ *o=0;return l;}
 static void settings_draw(const struct ui_state *st){
  int bar=st->set_changed!=0||st->set_open==2,scroll=set_clamp(st->set_scroll,bar),bottom=set_bottom(bar);
  fw_box(0,0,FW_W,FW_H,0x000000);
@@ -463,13 +475,19 @@ static void settings_draw(const struct ui_state *st){
    fw_text_left(SET_X+SET_W-76-label_get(bt.link,14)->w,cy,bt.link,14,!strcmp(bt.link,"CONNECTED")?0x4aa8ff:0x9a9a9a);
   if(s->kind==SET_LINK)fw_icon(SET_X+SET_W-60,y+10,48,48,IC_NEXT,UI_INK,on?UI_DOWN:0x181818);
   else if(s->kind==SET_BUTTON){char t[SET_TEXT];memcpy(t,st->set_text[i],SET_TEXT);t[SET_TEXT-1]=0;
-   fw_button(bx,by,SET_BOX_W,bh,on?UI_DOWN:UI_FILL,1);fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);}
+   fw_button(bx,by,SET_BOX_W,bh,on?UI_DOWN:UI_FILL,1);fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);
+   if(s->action==DO_REC){const char *w=getenv("RX3_USB_WRITE"),*why; why="Turn on Save cues to USB first";
+    if(w&&!strcmp(w,"1"))why=rec_writable(st->set_text[i-1])?"":"This stick cannot be written";
+    if(!strcmp(t,"STOP")){if(rec_blink)for(int k=-9;k<=9;k++){int half=0;while((half+1)*(half+1)+k*k<=90)half++;fw_box(bx+38-half,cy+k,2*half+1,1,0xe03030);}}
+    else if(why[0])fw_text_left(bx-20-label_get(why,14)->w,cy,why,14,0x9a9a9a);}}
   else if(s->kind==SET_HOLD)set_hold_button(bx,by,SET_BOX_W,bh,on,st->hold_progress,UI_FILL,s->names[0],0);
   else{uint32_t edge=changed?UI_BLUE:0x5a5d5a;char t[SET_TEXT];memcpy(t,st->set_text[i],SET_TEXT);t[SET_TEXT-1]=0;
    fw_box(bx,by,SET_BOX_W,bh,edge);fw_box(bx+1,by+1,SET_BOX_W-2,bh-2,0x000000);
    for(int k=0;k<2;k++){int down=on&&st->set_zone==(k?SZ_NEXT:SZ_PREV),ix=k?bx+SET_BOX_W-53:bx+1;uint32_t face=down?UI_DOWN:0x000000;
     if(down)fw_box(ix,by+1,52,bh-2,face);fw_icon(ix+2,by+3,48,48,k?IC_NEXT:IC_PREV,UI_INK,face);}
-   fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);}}
+   fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);
+   if(s->action==DO_REC_DEV&&t[0]=='U'){const char *name=rec_label(t[3]-'0');   /* the stick's volume label */
+    if(name[0])fw_text_left(bx-20-label_get(name,14)->w,cy,name,14,0x9a9a9a);}}}
  /* Where the list is, then what the rows scroll under: the header and the bar. */
  if(set_scroll_max(bar)){int v=bottom-SET_HEAD_H-8,n=v*v/set_total();fw_box(1262,SET_HEAD_H+4,8,v,0x181818);
   fw_box(1262,SET_HEAD_H+4+(v-n)*scroll/set_scroll_max(bar),8,n,0x9a9a9a);}

@@ -12,7 +12,7 @@ cleanup() {
     trap - EXIT INT TERM
     kill -KILL -1 2>/dev/null
     sleep 1
-    for m in $(awk '$2 ~ "^/r/media/usb1/sda1/" {print substr($2, 4)}' /proc/mounts); do umount -l "$R/$m"; done
+    for m in $(awk '$2 ~ "^/r/media/usb1/sda1/" {print substr($2, 4)}' /proc/mounts); do umount -l "$R/$m" 2>/dev/null || umount -l "$(printf "%b" "$R/$m")"; done
     for m in media/usb1/sda1 hostproc dev/shm dev/null dev/zero dev/urandom dev/random dev/full; do
         mountpoint -q "$R/$m" && umount -l "$R/$m"
     done
@@ -64,6 +64,13 @@ if [ -d /usb ]; then
         mount --bind /usbcow/PIONEER "$R/media/usb1/sda1/PIONEER"
     else
         mount --bind -o ro /usb "$R/media/usb1/sda1"
+    fi
+    # "Save cues to USB" on: the recorder's folder is writable too, kept on the PC (usb-rec/), never on the stick.
+    if [ -d /usbrec ] && [ -d /usbcow/PIONEER ]; then
+        mkdir -p "$R/media/usb1/sda1/PIONEER REC"
+        chown -R "$U:$U" /usbrec
+        mount --bind /usbrec "$R/media/usb1/sda1/PIONEER REC"
+        : > "$R/tmp/rx3-labels/usb1.rw"
     fi
     printf '%s\n' "${PCW_USBNAME:-USB}" > "$R/tmp/rx3-labels/usb1"
     chown -R "$U:$U" "$R/tmp/rx3-labels"

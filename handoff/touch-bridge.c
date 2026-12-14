@@ -74,6 +74,7 @@ static void deck_button_up(int region){int k=R_DECKBTN-region;command(db_key[k%D
 #define SET_RESTART_MS 2000
 #define SET_POWER_MS 3000
 static int set_start[SET_MAX],set_now[SET_MAX];
+_Static_assert(SET_N<=SET_MAX&&SET_N<=32,"set_text and the bits of set_changed");
 static void set_show(int i){
  const struct set_item *s=&set_items[i];if(s->kind!=SET_CHOICE)return;
  const char *t=set_now[i]>=0?s->names[set_now[i]]:getenv(s->env);
@@ -101,18 +102,44 @@ static void logs_tick(void){
  logs_until=0;logs_show(b);fprintf(stderr,"SETTINGS: save logs: %s\n",b);}
 /* The Bluetooth window: rx3-bt.py does the work; this sends it what was tapped. */
 #define BT_STATE RX3_ROOT_PATH "/tmp/rx3-bt"
+static struct bt_view bt_seen;   /* the rows when the finger went down: they can move before it lifts */
 static void bt_send(const char *verb,const char *mac){
  char m[40];int n=snprintf(m,sizeof m,"%s%s%s\n",verb,mac?" ":"",mac?mac:""),fd=open(RX3_ROOT_PATH "/tmp/rx3-bt-cmd",O_WRONLY|O_NONBLOCK|O_NOFOLLOW);
  if(fd<0){perror("SETTINGS: bluetooth helper");return;}
  if(write(fd,m,n)!=n)perror("SETTINGS: bluetooth helper");
  close(fd);}
+/* Master record: the shim runs the player's own recorder and says in /tmp/rx3-rec whether it is running. The player
+   writes to the stick itself only with "Save cues to USB" on. */
+#define REC_STATE RX3_ROOT_PATH "/tmp/rx3-rec"
+#define K_RECORD 0xFFFB
+#define REC_START_MS 3000
+static int rec_port=1,rec_item=-1,dev_item=-1,rec_on;static long rec_asked,rec_next;
+static int rec_mark(int port,const char *kind){char p[160];snprintf(p,sizeof p,RX3_ROOT_PATH "/tmp/rx3-labels/usb%d%s",port,kind);return !access(p,F_OK);}
+static int rec_stick(int port){return rec_mark(port,"");}
+static void rec_text(int item,const char *t){if(strcmp(state->set_text[item],t))snprintf(state->set_text[item],SET_TEXT,"%s",t);}
+static void rec_tick(void){
+ long t=millis();if(!state->set_open||rec_item<0||t<rec_next)return;rec_next=t+200;
+ char b[2]={0};int f=open(REC_STATE,O_RDONLY|O_NOFOLLOW);if(f>=0){if(read(f,b,1)!=1)b[0]=0;close(f);}
+ rec_on=b[0]=='1';
+ if(!rec_on&&!rec_stick(rec_port)&&rec_stick(3-rec_port))rec_port=3-rec_port;
+ rec_text(dev_item,!rec_stick(rec_port)?"NO USB":rec_port==1?"USB1":"USB2");
+ if(rec_on)rec_asked=0;
+ int failed=rec_asked&&t-rec_asked>REC_START_MS;   /* asked to start and it did not: the stick is full, say */
+ rec_text(rec_item,rec_on?"STOP":failed?"FAILED":"START");}
+static void rec_tap(void){
+ rec_next=0;rec_tick();
+ if(rec_on){command(K_RECORD,0,0,0,0);fprintf(stderr,"SETTINGS: record: stop\n");}
+ else if(rec_mark(rec_port,".rw")&&(!rec_asked||millis()-rec_asked>REC_START_MS)){   /* .rw: usb-attach.sh mounted it writable */
+  command(K_RECORD,0,rec_port,0,0);rec_asked=millis();fprintf(stderr,"SETTINGS: record: start on USB%d\n",rec_port);}
+ rec_next=0;}
 static void set_init(void){
+ for(int i=0;i<SET_N;i++){if(set_items[i].action==DO_REC)rec_item=i;if(set_items[i].action==DO_REC_DEV)dev_item=i;}
  state->set_open=state->set_scroll=state->set_zone=0;state->set_changed=0;state->set_item=-1;
  for(int i=0;i<SET_N;i++)if(set_items[i].action==DO_LOGS){logs_item=i;snprintf(state->set_text[i],SET_TEXT,"%s",set_items[i].names[0]);}
  for(int i=0;i<SET_N;i++)if(set_items[i].kind==SET_CHOICE){
   const char *v=getenv(set_items[i].env);set_start[i]=set_now[i]=set_index(i,v);set_show(i);}}
 static void set_release(void){state->set_zone=SZ_NONE;state->set_item=-1;state->hold_progress=0;}
-static void set_open(int on){set_release();if(state->set_open==4&&on!=4)bt_send("stop",0);if(on&&!logs_until&&logs_item>=0)logs_show(set_items[logs_item].names[0]);state->set_scroll=0;state->set_open=on;fprintf(stderr,"SETTINGS %s\n",on?"opened":"closed");}
+static void set_open(int on){set_release();rec_next=0;if(millis()-rec_asked>REC_START_MS)rec_asked=0;if(state->set_open==4&&on!=4)bt_send("stop",0);if(on&&!logs_until&&logs_item>=0)logs_show(set_items[logs_item].names[0]);state->set_scroll=0;state->set_open=on;fprintf(stderr,"SETTINGS %s\n",on?"opened":"closed");}
 /* Going to or from the player's SHORTCUT and UTILITY screens. Their keys are toggles, so what to press depends on the
    screen that is up; the list stays in front until the new screen is there. Opening one that is already up only closes
    the list, and closing the list over one of them leaves it too, back to the decks. */
@@ -154,9 +181,11 @@ static void set_tap(int zone,int item){
  if(zone==SZ_CLOSE&&state->set_open==3)state->set_open=1;   /* About: back to the list, where it was */
  else if(zone==SZ_CLOSE&&state->set_open==4){bt_send("stop",0);state->set_open=1;}
  else if(zone==SZ_BT_REFRESH)bt_send("scan",0);
- else if(zone==SZ_BT_ROW||zone==SZ_BT_SIDE){struct bt_view v;
-  if(bt_read(BT_STATE,&v)&&item<v.n)bt_send(zone==SZ_BT_SIDE?"forget":v.dev[item].flag=='C'?"disconnect":"tap",v.dev[item].mac);}
+ else if(zone==SZ_BT_ROW||zone==SZ_BT_SIDE){
+  if(item<bt_seen.n)bt_send(zone==SZ_BT_SIDE?"forget":bt_seen.dev[item].flag=='C'?"disconnect":"tap",bt_seen.dev[item].mac);}
  else if(zone==SZ_CLOSE)set_close();
+ else if((zone==SZ_PREV||zone==SZ_NEXT)&&set_items[item].kind==SET_PICK){if(!rec_on&&rec_stick(3-rec_port)){rec_port=3-rec_port;rec_asked=0;rec_next=0;}}
+ else if(zone==SZ_ITEM&&set_items[item].action==DO_REC)rec_tap();
  else if(zone==SZ_PREV||zone==SZ_NEXT){set_now[item]=set_next(item,set_now[item],zone==SZ_NEXT?1:-1);set_show(item);}
  else if(zone==SZ_DISCARD)for(int i=0;i<SET_N;i++){set_now[i]=set_start[i];set_show(i);}
  else if(zone==SZ_ITEM&&set_items[item].action==DO_SHORTCUT)set_go(SCR_SHORTCUT);
@@ -191,8 +220,8 @@ int main(int argc,char**argv){
  int slot=0,source=-1,ux=0,uy=0,release=0,sfinger=-1,sx=0,sy=0,sscroll=0,sdrag=0;struct input_event e;struct pollfd p={in,POLLIN,0};
  for(;;){
   int busy=go||logs_until||release||source>=0;for(int i=0;i<10;i++)busy|=fingers[i].active;   /* holds, waits, reports */
-  int ready=poll(&p,1,busy?10:-1);if(ready<0)return 1;
-  go_tick();logs_tick();
+  int ready=poll(&p,1,busy?10:state->set_open==1?200:-1);   /* the list shows the recorder and the sticks */if(ready<0)return 1;
+  go_tick();logs_tick();rec_tick();
   if(ready){if(read(in,&e,sizeof(e))!=sizeof(e))break;
    if(mouse){struct finger*f=&fingers[0];
     if(e.type==EV_REL){if(e.code==REL_X)f->x+=e.value;if(e.code==REL_Y)f->y+=e.value;if(f->x<0)f->x=0;if(f->x>L.LW-1)f->x=L.LW-1;if(f->y<0)f->y=0;if(f->y>L.LH-1)f->y=L.LH-1;
@@ -206,6 +235,7 @@ int main(int argc,char**argv){
     if(e.type==EV_KEY && (e.code==BTN_TOUCH||e.code==BTN_LEFT))fingers[0].down=e.value!=0;  /* some USB panels send BTN_LEFT */
    }
    else if(e.type==EV_ABS){if(e.code==ABS_MT_SLOT)slot=e.value;if(slot>=0&&slot<10){struct finger*f=&fingers[slot];if(e.code==ABS_MT_POSITION_X)f->x=e.value;if(e.code==ABS_MT_POSITION_Y)f->y=e.value;if(e.code==ABS_MT_TRACKING_ID)f->down=e.value>=0;}}
+   if(e.type==EV_SYN&&e.code==SYN_DROPPED)for(int i=0;i<10;i++)fingers[i].down=0;   /* events were lost, perhaps a lift */
    if(e.type!=EV_SYN||e.code!=SYN_REPORT)continue;
   }
   for(int i=0;i<10;i++){
@@ -226,8 +256,8 @@ int main(int argc,char**argv){
      if(item==UI_EJECT){f->slot=slot;state->hold_progress=0;command(K_USB_STOP,0,slot,0,0);fprintf(stderr,"EJECT USB%d: held\n",slot);}
     }else if(state->set_open){f->region=-1;
      if(in_picture&&sfinger<0&&(state->set_open==1||state->set_open>=3)&&!go){
-      int it=-1,z;struct bt_view v;
-      if(state->set_open==4){bt_read(BT_STATE,&v);z=bt_hit(&v,fwx,fwy,&it);}
+      int it=-1,z;
+      if(state->set_open==4){bt_read(BT_STATE,&bt_seen);z=bt_hit(&bt_seen,fwx,fwy,&it);}
       else z=state->set_open==3?about_hit(fwx,fwy):set_hit(state->set_scroll,state->set_changed!=0,fwx,fwy,&it);
       f->region=R_SET;sfinger=i;sx=fwx;sy=fwy;sscroll=state->set_scroll;sdrag=0;state->hold_progress=0;state->set_item=it;state->set_zone=z;}
     }else if(in_picture&&scr==SCR_DECK&&(db=deck_button_at(fwx,fwy,&dd))>=0&&deck_bar_here(source_fb,dd)){
@@ -246,7 +276,7 @@ int main(int argc,char**argv){
     if(f->region==R_UI+UI_EJECT){unsigned pct=(unsigned)(held*100/UI_EJECT_HOLD_MS);state->hold_progress=pct>100?100:pct/5*5;
      if(held>=UI_EJECT_HOLD_MS+200){f->escalated=1;command(K_USB_STOP,2,f->slot,0,0);fprintf(stderr,"EJECT USB%d: done\n",f->slot);}}
     if(f->region==R_UI+UI_MENU&&!state->set_open&&held>=SETTINGS_HOLD_MS){f->escalated=1;state->pressed&=~(1u<<UI_MENU);
-     for(int k=0;k<10;k++)if(fingers[k].active&&fingers[k].region==0){fingers[k].region=-1;source=-1;release=10;}   /* let the player's screen go */
+     if(source>=0){fingers[source].region=-1;source=-1;release=10;}   /* let the player's screen go */
      set_open(1);}
     if(f->region==R_SET){int ms;
      if(!sdrag&&(abs(fwx-sx)>SET_DRAG||abs(fwy-sy)>SET_DRAG)){sdrag=1;set_release();}   /* a drag: no tap, no hold */
@@ -278,6 +308,8 @@ int main(int argc,char**argv){
  for(int i=0;i<10;i++)if(fingers[i].active){struct finger *f=&fingers[i];   /* let go of anything still held */
   if(f->region<=R_DECKBTN)deck_button_up(f->region);
   if(f->region==R_UI+UI_EJECT)command(K_USB_STOP,2,f->slot,0,0);}
+ if(source>=0||release){struct report r={0,0,37+(FW_W-ux)*3976/FW_W,72+uy*3856/FW_H};for(int i=0;i<10;i++)if(write(out,&r,sizeof r)<0)break;}
+ if(state->set_open&&state->set_open!=2)set_open(0);   /* the touch panel is gone: the list could not be closed */
  go_menu_up();
  state->pressed=0;state->hold_progress=0;
  return 0;

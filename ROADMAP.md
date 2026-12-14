@@ -53,13 +53,13 @@ PAD FX2. The original plan:
 | ~~SD card wear and power loss~~ | Done in the fork, the light way (no read-only system, no new partition): logs in RAM (`/run/rx3`), the journal in RAM, a quiet bridge log and a capped player log. During a set the SD is written only for the player's settings and the sticks' cue/analysis edits | S |
 | USB edge cases | Sticks without an exported library, exFAT, very large libraries, removal during load | M |
 | **Wi-Fi screen** | In the SETTINGS list: pick a network and type its password on the panel. Wanted since 2026-12-13 (dropped before that) | M |
-| **Update from the player** | Once the Pi is online: a button in SETTINGS that updates deckberry, with a way back if the new version does not start | M |
+| ~~Update from the player~~ | **Dropped** (2026-12-13): the Pi is updated over SSH | — |
 
 ## Phase 4 — Player features not yet exercised
 
 | Item | Why | Effort |
 |---|---|---|
-| Recording | The REC tab is there; where does the firmware write, and can it reach a stick through the overlay? The wish (2026-12-13): record the set. | M |
+| Recording | Works in the emulator (SETTINGS, 2026-12-14), not yet tried on a Pi: the player's own recorder, to the stick. Left: a button on the controller | S |
 | **Bluetooth screen** | The speaker is written (SETTINGS, 2026-12-13), not yet tried with a real one. Left: a controller over Bluetooth MIDI (to find out: its delay) | M |
 | ~~MIC / AUX~~ | **Dropped** | — |
 | ~~Sticks in the newer library format~~ | **Not applicable**: this firmware does not read the newer library format; export the stick in the classic format (`export.pdb`) | — |

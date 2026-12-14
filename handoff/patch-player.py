@@ -25,4 +25,12 @@ words(0x3c6654,0xe3a00001)
 stock=struct.pack('<I',0xe30135cc)
 assert p[0x1d192c-0x8000:0x1d192c-0x7ffc]==stock,'unexpected bytes at 0x1d192c: not firmware 1.19'
 words(0x1d192c,0xe30136a5)
+# The recording counter ("REC 00:00:00") sits beside INFO, under the presenter's top bar (1280x800): move it to just
+# after the REMAIN bar on the deck and browse headers. These are the x of its image objects (18 of them, data segment:
+# file offset = address - 0x10000). The SEARCH header's own copy stays: its search field is in that place.
+for a in (0x52fa74,0x52fa5c,0x52fa44,0x52fa2c,0x52fa14,0x52f9fc,0x52f9e4,0x52f9cc,0x52f9b4,
+          0x52f708,0x52f6f0,0x52f6d8,0x52f6c0,0x52f6a8,0x52f690,0x52f678,0x52f660,0x52f648):
+    at=a+8-0x10000;x=struct.unpack_from('<H',p,at)[0]
+    assert 1077<=x<=1155,'unexpected x at %#x: not firmware 1.19'%a
+    p[at:at+2]=struct.pack('<H',x-417)
 (b/'rbp-pi').write_bytes(p)

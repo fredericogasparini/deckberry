@@ -4,20 +4,23 @@ forget, off, and the remembered speaker.
 
     python3 pc/test-bt.py
 """
-import json, os, subprocess, sys, tempfile, time
+import contextlib, fcntl, json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = tempfile.mkdtemp(prefix='rx3-test-bt-')
 os.mkdir(ROOT + '/tmp'); os.mkdir(ROOT + '/bin')
 BOX, PHONE = 'AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:02'
 FAKE = '''#!%s
-import json, sys, time
+import fcntl, json, os, sys, time
 db, log = %r, %r
 a = sys.argv[1:]
 while a[0].startswith('--'):
     a = a[2:]
+lock = open(db + '.lock', 'w'); fcntl.flock(lock, fcntl.LOCK_EX)     # several run at once
 d = json.load(open(db))
-def save(): json.dump(d, open(db, 'w'))
+def save():
+    with open(db, 'w') as f: json.dump(d, f)
+    lock.close()
 if a[0] not in ('info', 'devices', 'show', 'pairable'):
     open(log, 'a').write(' '.join(a) + chr(10))
 power = db + '.power'
@@ -27,6 +30,8 @@ elif a[0] == 'power':
     open(power, 'w').write(a[1])
 elif a[0] == 'devices':
     for m, v in d.items(): print('Device', m, v['name'])
+elif a[0] == 'info' and os.path.exists(db + '.mute'):
+    pass                                # as when it does not answer in time
 elif a[0] == 'info':
     v = d.get(a[1])
     if v:
@@ -41,7 +46,7 @@ elif a[0] == 'scan':
 elif a[0] == 'trust' and a[1] in d:
     d[a[1]]['Trusted'] = True; save()
 elif a[0] == 'connect' and a[1] in d and d[a[1]].get('slow'):
-    time.sleep(1)                       # out of reach
+    lock.close(); time.sleep(1)         # out of reach
 elif a[0] == 'pair' and d.get(a[1], {}).get('nopair'):
     pass                                # earbuds that connect without keeping a pairing
 elif a[0] in ('pair', 'connect', 'disconnect') and a[1] in d:
@@ -56,7 +61,17 @@ os.chmod(ROOT + '/bin/rfkill', 0o755)
 json.dump({}, open(ROOT + '/db', 'w'))
 open(ROOT + '/db.power', 'w').write('off')
 env = dict(os.environ, PATH=ROOT + '/bin:' + os.environ['PATH'], RX3_ROOT=ROOT, RX3_BT_FILE=ROOT + '/saved',
-           RX3_BT_RETRY='2', RX3_BT_PLAY="sh -c 'cat >>%s/{mac_}.raw'" % ROOT)
+           RX3_BT_RETRY='2', RX3_BT_PLAY="sh -c '[ ! -e %s/no-alsa ] && cat >>%s/{mac_}.raw'" % (ROOT, ROOT))
+
+
+@contextlib.contextmanager
+def devices():
+    """The stand-in's devices, to change."""
+    with open(ROOT + '/db.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(ROOT + '/db') as f: d = json.load(f)
+        yield d
+        with open(ROOT + '/db', 'w') as f: json.dump(d, f)
 
 
 def start():
@@ -131,15 +146,26 @@ try:
     wait('closing with a speaker: stays on', lambda: 'W' not in state() and link() == 'CONNECTED' and power() == 'on')
     # The speaker goes away: not chased while music plays, then reconnected.
     n = calls().count('connect ' + BOX)
-    d = json.load(open(ROOT + '/db')); d[BOX]['Connected'] = False
-    sound(b'\x00\x00\x40\x00', 400); json.dump(d, open(ROOT + '/db', 'w')); sound(b'\x00\x00\x40\x00', 500)
+    sound(b'\x00\x00\x40\x00', 400)
+    with devices() as d: d[BOX]['Connected'] = False
+    sound(b'\x00\x00\x40\x00', 1800)
     wait('not reconnected over music', lambda: calls().count('connect ' + BOX) == n, 0.1)
-    wait('reconnected when it is quiet', lambda: calls().count('connect ' + BOX) > n and link() == 'CONNECTED', 8)
+    wait('reconnected when it is quiet', lambda: calls().count('connect ' + BOX) > n and link() == 'CONNECTED', 12)
     # A restart reconnects to it.
     p.terminate(); p.wait(5)
-    d = json.load(open(ROOT + '/db')); d[BOX]['Connected'] = False; json.dump(d, open(ROOT + '/db', 'w'))
+    with devices() as d: d[BOX]['Connected'] = False
+    os.unlink(ROOT + '/tmp/rx3-bt')       # a new start of the player has an empty /tmp
     p = start()
-    wait('reconnected at start', lambda: json.load(open(ROOT + '/db'))[BOX]['Connected'])
+    wait('reconnected at start', lambda: link() == 'CONNECTED')
+    # BlueZ does not answer for a while: the speaker is still there. The player ends by itself: said, and tried again.
+    open(ROOT + '/db.mute', 'w').close(); send('open'); time.sleep(2.5)
+    wait('no answer is not a disconnect', lambda: link() == 'CONNECTED', 0.1)
+    send('stop'); time.sleep(0.5); os.unlink(ROOT + '/db.mute')
+    wait('nor a reason to turn it off', lambda: saved() == BOX and power() == 'on', 0.1)
+    open(ROOT + '/no-alsa', 'w').close(); subprocess.run(['pkill', '-P', str(p.pid)])
+    wait('no sound is said', lambda: state()[0].startswith('S No sound'))
+    os.unlink(ROOT + '/no-alsa')
+    wait('and it comes back', lambda: state()[0] == 'S ', 10)
     send('open'); send('disconnect ' + BOX)
     wait('disconnected, still mine', lambda: saved() == '' and link() == 'DISCONNECTED' and 'D %s P Caixa \xc1udio' % BOX in state())
     send('stop')
@@ -150,9 +176,7 @@ try:
     wait('forgotten', lambda: 'remove ' + BOX in calls() and not any(' P ' in l for l in state()))
     # Earbuds that connect without keeping a pairing: still mine afterwards. One that does not answer: never mine.
     def device(mac, **how):
-        d = json.load(open(ROOT + '/db'))
-        d[mac] = dict(name=mac[-2:], icon='audio-headset', Paired=False, Connected=False, **how)
-        json.dump(d, open(ROOT + '/db', 'w'))
+        with devices() as d: d[mac] = dict(name=mac[-2:], icon='audio-headset', Paired=False, Connected=False, **how)
     buds, far = 'AA:BB:CC:DD:EE:04', 'AA:BB:CC:DD:EE:05'
     device(buds, nopair=True); device(far, nopair=True, slow=True)
     send('tap ' + buds)

@@ -130,14 +130,14 @@ else
     # Its own unit, started again if it crashes. rx3-stop.sh's SIGKILL on a restart is not a crash.
     systemd-run --quiet --unit=rx3-present --collect -p Restart=on-failure -p RestartPreventExitStatus=SIGKILL -p User=$U \
       -p StandardOutput=append:$RX3_LOGDIR/rx3-present.log -p StandardError=append:$RX3_LOGDIR/rx3-present.log \
-      -E RX3_FB="$RX3_FB" -E RX3_ROTATE="$RX3_ROTATE" -E RX3_FIT="$RX3_FIT" -E RX3_FPS="$RX3_FPS" -E RX3_FILTER="$RX3_FILTER" \
+      -E RX3_FB="$RX3_FB" -E RX3_ROTATE="$RX3_ROTATE" -E RX3_FIT="$RX3_FIT" -E RX3_FPS="$RX3_FPS" -E RX3_FILTER="$RX3_FILTER" -E RX3_USB_WRITE="$RX3_USB_WRITE" \
       -E RX3_FONT="${RX3_FONT:-}" -E RX3_VERSION="$VERSION" $RX3_BINDIR/rx3-fb-present $R/dev/fb0
   fi
 fi
 $H/input-hotplug.sh     # touchscreen if present, else USB mouse
 # The Bluetooth speaker (SETTINGS): pairs, connects and plays the shim's copy of the master on it. As root (BlueZ).
 systemctl reset-failed rx3-bt.service 2>/dev/null
-systemd-run --quiet --unit=rx3-bt --collect -p Restart=on-failure -p StandardOutput=append:$RX3_LOGDIR/rx3-bt.log \
+systemd-run --quiet --unit=rx3-bt --collect -p Restart=on-failure -p RestartSec=3 -p StandardOutput=append:$RX3_LOGDIR/rx3-bt.log \
   -p StandardError=append:$RX3_LOGDIR/rx3-bt.log -E RX3_ROOT="$R" /usr/bin/python3 $H/rx3-bt.py
 
 # --- USB media: attach the first removable partition via copy-on-write overlay and notify -------

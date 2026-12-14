@@ -3,6 +3,37 @@
 The base is mikayla-fox/Rx3-flx4-Pi4-7inch, `main` as of 2026-11-28 (the `handoff/` directory). Everything below came
 after that. Unless a change says otherwise, it has been tested only in the PC emulator, not on a Pi.
 
+## Code review of the latest features
+
+Four review passes over the SETTINGS, Bluetooth, USB and recording code. Fixed:
+
+- Recording: it went to the stick's root instead of `PIONEER REC/`; a stick plugged into USB2 meanwhile made it
+  impossible to stop; EJECT of USB1 did not stop it; a cut-off recording was emptied by the next START (now kept as
+  `UNFINISHED01.WAV`). Every stop of the player first waits for the file to close (`rx3-rec-stop.sh`).
+- On the Pi, *Save cues to USB* was not passed to the touch bridge and the presenter: its row was blank and recording
+  could not start.
+- *Save cues to USB* on with a stick that cannot be written (write-protected, damaged, ext4 owned by someone else): it is
+  now used read-only through the overlay, as with the setting off, instead of not working. EJECT waits for the stick to
+  become read-only and syncs only that stick. `noatime` on writable sticks.
+- Touch: a finger on the effects panel no longer keeps pressing the player when SETTINGS opens; if the touch panel is
+  unplugged, the finger is released and the list closes; a Bluetooth tap acts on the row that was touched.
+- Bluetooth: a slow answer from BlueZ no longer cuts the speaker off; *No sound* is shown when the player program ends
+  by itself; repeated taps count once; speakers BlueZ has forgotten leave the list.
+- Lighter on the Pi: icons are computed once (drawing the list: 2.0 to 0.14 ms on a PC), the blinking dot redraws only
+  while recording, and BlueZ is asked every 5 s instead of every second while the window is closed.
+- The installer goes on without the Bluetooth packages if they cannot be installed.
+
+## Master recording (SETTINGS)
+
+- New *Recording* section under *Bluetooth speaker*: *Recording device* (USB1 / USB2) and *Master record* (START /
+  STOP, with a blinking red dot). It drives the recorder the player already has (`PIONEER REC/REC001.WAV` on the stick),
+  through new control key `0xFFFB` (control-shim.c). Needs *Save cues to USB* on.
+- The recording counter moved from beside INFO, where the top bar covered it at 1280x800, to after the REMAIN bar
+  (patch-player.py, the x of 18 image objects). The SEARCH screen's copy stays.
+- PC emulator: with *Save cues to USB* on, recordings go to `usb-rec/` on the PC, never to the stick.
+- Tests: touch (device, START, STOP, failure, restart while recording) and `stick_path`. Screens drawn at 1280x800 and
+  1024x600. A first recording in the emulator gave a valid WAV; **not run on a Pi yet**.
+
 ## 1024x600 HDMI panel with USB touch
 
 - `RX3_FIT=fit` keeps the firmware's 16:10 shape instead of stretching it. If 48 px or more of width are left over

@@ -175,8 +175,9 @@ static long sys_stat64(const char *p,void *b){register long r0 asm("r0")=(long)p
 static int is_media(const char *t){const char *m="/media/usb";for(int i=0;m[i];i++)if(t[i]!=m[i])return 0;return 1;}
 static int mounted(const char *t){unsigned long long a[32],b[32];char parent[160];unsigned n=0,last=0;while(t[n]&&n<158){parent[n]=t[n];if(t[n]=='/')last=n;n++;}parent[last?last:1]=0;
  if(sys_stat64(t,a)<0)return 0;if(sys_stat64(parent,b)<0)return 1;return a[0]!=b[0];}
+extern void rx3_rec_release(const char*);
 static int priv_umount(const char *t){char req[176];unsigned n=0;const char *p="umount ";while(*p)req[n++]=*p++;for(unsigned i=0;t[i]&&n<170;i++)req[n++]=t[i];req[n++]='\n';
- if(!mounted(t))return 0;int fd=open("/dev/rx3-priv",1|04000);if(fd<0)return -1;write(fd,req,n);close(fd);
+ if(!mounted(t))return 0;rx3_rec_release(t);int fd=open("/dev/rx3-priv",1|04000);if(fd<0)return -1;write(fd,req,n);close(fd);
  for(int i=0;i<60;i++){if(!mounted(t)){logtext("RX3 priv umount done\n");return 0;}usleep(100000);}return -1;}
 int umount2(const char *target,int flags){static int(*real)(const char*,int);if(!real)real=dlsym((void*)-1,"umount2");
  if(target&&is_media(target)&&priv_umount(target)==0)return 0;return real(target,flags);}

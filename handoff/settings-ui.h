@@ -8,14 +8,18 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-enum {SET_SECTION,SET_CHOICE,SET_LINK,SET_HOLD,SET_BUTTON,SET_METERS};   /* METERS: the blocks on top, to look at only */
-enum {DO_NONE,DO_SHORTCUT,DO_UTILITY,DO_RESTART,DO_POWER,DO_ABOUT,DO_LOGS,DO_BT};   /* what a link or a hold does */
+enum {SET_SECTION,SET_CHOICE,SET_LINK,SET_HOLD,SET_BUTTON,SET_METERS,SET_PICK};   /* METERS: the blocks on top, to look at only;
+   PICK: a choice that applies at once and is not saved */
+enum {DO_NONE,DO_SHORTCUT,DO_UTILITY,DO_RESTART,DO_POWER,DO_ABOUT,DO_LOGS,DO_BT,DO_REC,DO_REC_DEV};   /* what a link or a hold does */
 struct set_item {const char *label;int kind,action;const char *env;int n;const char *names[12],*values[12];};
 static const struct set_item set_items[]={
  {"",SET_METERS,0,0,0,{0},{0}},
  {"Shortcut",SET_LINK,DO_SHORTCUT,0,0,{0},{0}},
  {"Firmware settings",SET_LINK,DO_UTILITY,0,0,{0},{0}},
  {"Bluetooth speaker",SET_LINK,DO_BT,0,0,{0},{0}},
+ {"RECORDING",SET_SECTION,0,0,0,{0},{0}},
+ {"Recording device",SET_PICK,DO_REC_DEV,0,0,{0},{0}},
+ {"Master record",SET_BUTTON,DO_REC,0,0,{"START"},{0}},   /* STOP while recording */
  {"PLAYER",SET_SECTION,0,0,0,{0},{0}},
  {"Tempo in whole BPM",SET_CHOICE,0,"RX3_TEMPO_WHOLE_BPM",2,{"OFF","ON"},{"0","1"}},
  {"Quantize at start",SET_CHOICE,0,"RX3_QUANTIZE",3,{"OFF","ON","PLAYER"},{"off","on","firmware"}},
@@ -81,7 +85,7 @@ static int set_hit(int scroll,int bar,int x,int y,int *item){
  for(int i=0;i<SET_N;i++){int t=set_item_y(i,scroll);if(y<t||y>=t+set_item_h(i))continue;
   int kind=set_items[i].kind,box=x>=SET_BOX_X&&x<SET_BOX_X+SET_BOX_W;
   if(kind==SET_SECTION||kind==SET_METERS||x<SET_X||x>=SET_X+SET_W||(kind!=SET_LINK&&!box))return SZ_NONE;
-  *item=i;return kind!=SET_CHOICE?SZ_ITEM:x<SET_BOX_X+SET_BOX_W/2?SZ_PREV:SZ_NEXT;}
+  *item=i;return kind!=SET_CHOICE&&kind!=SET_PICK?SZ_ITEM:x<SET_BOX_X+SET_BOX_W/2?SZ_PREV:SZ_NEXT;}
  return SZ_NONE;}
 /* ---- the About window, over the list (set_open 3) ---- A tap on its X or beside it goes back to the list. */
 #define ABOUT_X 160

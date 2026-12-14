@@ -42,8 +42,9 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
   along the bottom (with `RX3_STATUS_TEST=audio`).
 - SETTINGS (MENU held): opened and used by hand in the emulator, with Shortcut and Firmware settings. That found a tap on
   MENU no longer reaching the player, and wrong screens after going to Shortcut or Firmware settings twice; both were
-  changed, and the new version is tested only by `pc/test-touch-settings.py` so far (simulated touches: opening, choices,
-  scrolling, DISCARD, the holds, what is saved, going to and from those screens). The list was drawn at 1024x600 and
+  changed, and the maintainer confirmed by hand in the emulator (2026-12-13) going to Shortcut and Firmware settings and
+  back, and RESTART bringing the player up again; `pc/test-touch-settings.py` covers opening, choices,
+  scrolling, DISCARD, the holds, what is saved, going to and from those screens. The list was drawn at 1024x600 and
   800x480. The temperature, CPU and RAM blocks on top, the About window and Crossfader curve were only drawn or
   driven by the test, with the PC's own values; the curve was not heard. Save logs to USB was used by hand in
   the emulator, where it writes into the stick's folder, and tested on a simulated FAT stick in a container (a file open on
@@ -160,6 +161,10 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 
 ## Still to check on a Pi
 
+- Master recording (SETTINGS): in the emulator the maintainer recorded and stopped (2026-12-14): a valid 7 min 41 s WAV
+  with sound all through. **Not on a Pi yet.** To check: that it sounds right, the counter's new place on the deck and browse screens, a second
+  recording, recording to USB2, and on a Pi a long one (dropouts), EJECT, RESTART and a power cut while recording, and a stick
+  plugged into USB2 meanwhile. The fixes of the code review (docs/CHANGES.md) are covered by the PC tests only.
 - The Bluetooth speaker (SETTINGS): **no real speaker was tried yet**; on the PC there is `pc/test-bt.py` with a
   stand-in `bluetoothctl`, the window drawn at 1024x600 and its touch test. On the Pi: `./install.sh deps` brings
   BlueALSA, search and pair, hear the master, headphones still on the controller, the delay, clicks and dropouts with
@@ -195,4 +200,4 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 
 ## Not yet tried by a person
 
-Recording, MIC and AUX inputs, player network link / export features, multi-hour sessions, the `grv6` and `flx6` profiles.
+MIC and AUX inputs, player network link / export features, multi-hour sessions, the `grv6` and `flx6` profiles.

@@ -5,7 +5,11 @@ R=$RX3_ROOT
 # A restart (hot-plugged controller, F5, systemctl restart) keeps the last frame on screen until the new player
 # draws; only a real stop blanks the panel and hands the screen back to the text console.
 RESTART=0; systemctl list-jobs --no-legend 2>/dev/null | grep -q "rx3.service *restart" && RESTART=1
-systemctl stop rx3-watchdog.service rx3-bridge.service rx3-bt.service 2>/dev/null
+# Every stop comes through here (SETTINGS, systemctl, a hot-plugged controller, the watchdog, a shutdown): first let a
+# recording finish.
+systemctl stop rx3-watchdog.service 2>/dev/null
+pgrep -x rbp-pi >/dev/null && $RX3_HOME/rx3-rec-stop.sh
+systemctl stop rx3-bridge.service rx3-bt.service 2>/dev/null
 pkill -x rbp-pi; pkill -f "^/usr/bin/python3 $RX3_HOME/controller-bridge"; pkill -f "^python3 $RX3_HOME/controller-bridge"
 if [ $RESTART = 1 ]; then pkill -KILL -x rx3-fb-present; else pkill -x rx3-fb-present; fi
 pkill -f "^$RX3_BINDIR/rx3-touch-bridge"

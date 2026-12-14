@@ -129,6 +129,7 @@ PIDS=
 GUARD=
 cleanup() {
     trap - EXIT INT TERM; trap '' HUP
+    RX3_ROOT="$R" bash "$H/rx3-rec-stop.sh"
     [ -n "$PIDS" ] && kill $PIDS 2>/dev/null
     if docker container inspect "$NAME" >/dev/null 2>&1; then
         docker stop -t 10 "$NAME" >/dev/null 2>&1
@@ -157,6 +158,10 @@ if [ -n "$USB" ]; then
     fi
     set -- --mount "type=bind,src=$USB,dst=/usb,readonly" -e PCW_USBNAME="$(basename "$USB")"
     [ -d "$COW/PIONEER" ] && set -- "$@" -v "$COW:/usbcow"
+    if [ "$RX3_USB_WRITE" = 1 ]; then
+        mkdir -p "$BASE/usb-rec"
+        set -- "$@" -v "$BASE/usb-rec:/usbrec"
+    fi
 fi
 echo "rx3-pc: starting the player under qemu-arm (the first screen takes a while)"
 # core=0: a crash of the player would otherwise leave qemu's 1 GB memory dump in rootfs/root/pdj.

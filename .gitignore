@@ -13,6 +13,7 @@ handoff/runtime-symlinks.json
 # Generated on this PC: the chroot (contains the player), the stick copy, run logs, built helpers
 rootfs/
 usb-cow/
+usb-rec/
 run/
 run.prev/
 hostbin/

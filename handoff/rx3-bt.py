@@ -14,6 +14,7 @@ the taps).
 RX3_BT_PLAY replaces the command that plays ({mac}, {mac_}: with underscores), as pc/run.sh does.
 """
 import fcntl
+import itertools
 import os
 import re
 import select
@@ -38,6 +39,8 @@ PIPE = 16384            # of the FIFO and of the player's stdin: about 45 ms eac
 LAG = 12288
 RETRY = float(os.environ.get('RX3_BT_RETRY', '20'))     # seconds between tries to reach the remembered speaker
 SCAN_S = 12
+INFO_S = 5              # how often BlueZ is asked about the speaker while the window is closed: each time is a new process
+NO_SOUND = 'No sound: is BlueALSA running?'
 
 
 class Bt:
@@ -58,7 +61,8 @@ class Bt:
         self.note = ''          # what went wrong, shown in the window
         self.busy = False       # turning on or connecting: the window animates dots
         self.last_loud = -1e9
-        self.next_try = self.next_play = 0
+        self.next_try = self.next_play = self.next_info = self.play_since = 0
+        self.not_audio = set()      # phones, watches...: not asked about again
         self.written = None
         try:
             fcntl.fcntl(self.audio, fcntl.F_SETPIPE_SZ, PIPE)
@@ -105,7 +109,8 @@ class Bt:
         return d
 
     def is_connected(self, mac):
-        return self.info(mac).get('Connected') == ['yes']
+        d = self.info(mac)
+        return d.get('Connected') == ['yes'] if d else self.connected and mac == self.saved     # no answer: as it was
 
     def radio_on(self):
         if shutil.which('rfkill'):
@@ -127,15 +132,23 @@ class Bt:
 
     def refresh(self):
         """The audio devices BlueZ knows: paired ones, and those a search has turned up."""
+        seen = set()
         for line in self.ctl('devices', timeout=5).splitlines():
             part = line.split(' ', 2)
-            if len(part) < 3 or part[0] != 'Device' or not MAC.fullmatch(part[1]) or part[2] == part[1].replace(':', '-'):
-                continue        # without a name yet
+            if len(part) < 3 or part[0] != 'Device' or not MAC.fullmatch(part[1]):
+                continue
+            seen.add(part[1])
+            if part[2] == part[1].replace(':', '-') or part[1] in self.not_audio:
+                continue        # without a name yet, or not a speaker
             d = self.info(part[1])
             if d.get('Icon', [''])[0].startswith('audio-') or any(u.startswith('Audio Sink') for u in d.get('UUID', [])):
                 name = ''.join(c for c in part[2] if c.isprintable())[:32]
                 self.found[part[1]] = (name, 'yes' in d.get('Paired', []) + d.get('Trusted', []),
                                        d.get('Connected') == ['yes'])
+            elif 'Icon' in d or 'UUID' in d:
+                self.not_audio.add(part[1])
+        if seen:                # BlueZ forgets what a search found after a while: a tap on it would only fail
+            self.found = {m: d for m, d in self.found.items() if d[1] or m in seen}
 
     def stop_scan(self):
         if self.scanning:
@@ -249,10 +262,13 @@ class Bt:
             select.select([self.audio], [], [])
             p = self.player
             time.sleep(0.005 if p else 0.03)    # gather blocks: the shim writes some 700 small ones a second
-            queued = struct.unpack('i', fcntl.ioctl(self.audio, termios.FIONREAD, b'\0\0\0\0'))[0]
-            if p and queued > LAG:
-                os.read(self.audio, (queued - LAG // 3) // 8 * 8)
-            data = os.read(self.audio, 4096 if p else PIPE)
+            try:
+                queued = struct.unpack('i', fcntl.ioctl(self.audio, termios.FIONREAD, b'\0\0\0\0'))[0]
+                if p and queued > LAG:
+                    os.read(self.audio, (queued - LAG // 3) // 8 * 8)
+                data = os.read(self.audio, 4096 if p else PIPE)
+            except BlockingIOError:             # someone else read it
+                continue
             if data[2::4].translate(None, b'\x00\xff'):     # louder than about -42 dB: the top byte of a sample
                 self.last_loud = time.monotonic()
             if p:
@@ -285,18 +301,33 @@ class Bt:
             self.check_power()
         if self.scanning and self.scanning.poll() is not None:
             self.scanning = None
-        self.connected = bool(MAC.fullmatch(self.saved)) and self.is_connected(self.saved)
+        dead = self.player and self.player.poll() is not None      # also how a speaker that went away shows first
+        if self.window or dead or now >= self.next_info:
+            self.next_info = now + INFO_S
+            self.connected = bool(MAC.fullmatch(self.saved)) and self.is_connected(self.saved)
         if self.connected:
-            if (not self.player or self.player.poll() is not None) and now >= self.next_play:
+            if dead and self.note != NO_SOUND:
+                self.note = NO_SOUND
+                print('rx3-bt: the player ended by itself; trying again', flush=True)
+            elif self.note == NO_SOUND and not dead and now - self.play_since > 2:
+                self.note = ''
+            if (not self.player or dead) and now >= self.next_play:
                 self.next_play = now + 2
-                print('rx3-bt: the master plays on %s' % self.saved, flush=True)
+                self.play_since = now
+                if self.note != NO_SOUND:
+                    print('rx3-bt: the master plays on %s' % self.saved, flush=True)
                 self.start_play()
         else:
+            if self.note == NO_SOUND:
+                self.note = ''
+            if self.player:         # it may have held the pump up: let that hear whether music plays before a try
+                self.next_try = max(self.next_try, now + 3)
             self.stop_play()
             if MAC.fullmatch(self.saved) and now >= self.next_try and not self.window and not self.playing():
                 self.next_try = now + RETRY
                 self.radio_on()
                 self.ctl('connect', self.saved, timeout=20)
+                self.next_info = 0
         if self.window:
             self.refresh()
         self.publish()
@@ -323,7 +354,7 @@ class Bt:
             if select.select([self.cmd], [], [], max(0, due - time.monotonic()))[0]:
                 buf += os.read(self.cmd, 4096)
                 *lines, buf = buf.split(b'\n')
-                for line in lines:
+                for line, _ in itertools.groupby(lines):    # impatient taps on one row count once
                     self.command(line.decode('ascii', 'replace'))
                     self.publish()
                 buf = buf[-64:]

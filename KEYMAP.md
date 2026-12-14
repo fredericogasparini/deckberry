@@ -102,14 +102,19 @@ The controller's lights follow the firmware's own LEDs, with the timing the libr
   selection blue.
 - **Top bar** **(fork)**, without spare width (1280x800, or a stretched picture): SOURCE, BROWSE, TAG LIST, PLAYLIST,
   SEARCH and the MENU gear (hold: the SETTINGS list), at the right of the header between the search field and INFO, in the same place on
-  every screen. It covers the recording timers.
+  every screen. The recording counter, which used to be there, is moved to just after the
+  REMAIN bar (both panel sizes); the SEARCH screen keeps the player's own place for it.
 - **SETTINGS** **(fork)**: MENU held for 0.5 s opens this list on any screen, and a tap on MENU or the X closes
   it; a finger scrolls it. (With the list closed, a tap is the player's own MENU, such as the track filter on the browse
   screens.) On top it shows the temperature (NORMAL, WARM from 75 °C, HOT from 80 °C, where a Pi 4 slows itself
   down), and the CPU (all cores together) and memory in use, read once a second. Below are *Shortcut* and *Firmware settings* (the player's own SHORTCUT and UTILITY screens), the settings below, *Restart player* (hold 2 s) and *Turn off* (hold
   3 s). The music goes on while it is open. A change is marked in blue and waits for a restart: **RESTART** (hold 2 s)
   saves the changes and restarts the player, which stops the sound for a while; **DISCARD** drops them. Closing the
-  list keeps them waiting; turning off loses them. *Save logs to USB* copies the
+  list keeps them waiting; turning off loses them. Under *Recording*, *Recording device* picks the stick (USB1 or USB2)
+  and *Master record* starts and stops the player's own recorder, which writes the master to that stick as
+  `PIONEER REC/REC001.WAV`, `REC002.WAV`...; a red dot blinks beside STOP. It needs *Save cues to USB* on and a
+  stick the player can write. RESTART, *Turn off* and EJECT close the file first. After a power cut or a crash, what was
+  saved is kept as `UNFINISHED01.WAV` at the next START; pulling the stick out while recording can damage it. *Save logs to USB* copies the
   logs to the stick, into a new folder `deckberry-logs/<date>/`; its button then says SAVED USB1 (or USB2), NO STICK or
   FAILED. It writes while the player reads, so press it between tracks rather than while one is loading. *About* opens a window with the logo, the
   project's address (also as a QR code), the deckberry version (date and commit), the firmware version, the controller, the

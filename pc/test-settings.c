@@ -20,8 +20,9 @@ int main(void){
   for(int i=0;i<SET_N;i++){int sc=set_clamp(set_item_y(i,0)-SET_HEAD_H-100,bar),y=set_item_y(i,sc),h=set_item_h(i),it,k=set_items[i].kind,dead=k==SET_SECTION||k==SET_METERS;
    CHECK(y>=SET_HEAD_H&&y+h<=set_bottom(bar));
    int l=set_hit(sc,bar,SET_BOX_X+20,y+h/2,&it);CHECK(it==(dead?-1:i));
-   CHECK(l==(dead?SZ_NONE:k==SET_CHOICE?SZ_PREV:SZ_ITEM));
-   CHECK(set_hit(sc,bar,SET_BOX_X+SET_BOX_W-20,y+h/2,&it)==(dead?SZ_NONE:k==SET_CHOICE?SZ_NEXT:SZ_ITEM));
+   int pick=k==SET_CHOICE||k==SET_PICK;
+   CHECK(l==(dead?SZ_NONE:pick?SZ_PREV:SZ_ITEM));
+   CHECK(set_hit(sc,bar,SET_BOX_X+SET_BOX_W-20,y+h/2,&it)==(dead?SZ_NONE:pick?SZ_NEXT:SZ_ITEM));
    CHECK(set_hit(sc,bar,200,y+h/2,&it)==(k==SET_LINK?SZ_ITEM:SZ_NONE));}}
  {int it;CHECK(set_hit(0,1,SET_RESTART_X+9,760,&it)==SZ_RESTART&&set_hit(0,1,SET_DISCARD_X+9,760,&it)==SZ_DISCARD&&it==-1);
   int z=set_hit(0,0,SET_RESTART_X+9,760,&it);CHECK(z!=SZ_RESTART&&z!=SZ_DISCARD);

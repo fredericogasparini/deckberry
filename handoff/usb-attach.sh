@@ -15,16 +15,31 @@ LOWER=$RX3_USB/$PORT/lower
 mkdir -p "$LOWER" "$MP"
 for old in $R/media/$PORT/*; do mountpoint -q "$old" && umount -l "$old"; done
 mountpoint -q $LOWER && umount -l $LOWER
-OPT="ro,nosuid,nodev"; [ "$RX3_USB_WRITE" != 1 ] || OPT="rw,nosuid,nodev"; [ -f "$SRC" ] && OPT="$OPT,loop"
+UNIT=rx3-overlay-$PORT   # an overlay left from before holds the stick read-only
+systemctl stop $UNIT.service 2>/dev/null || true; systemctl reset-failed $UNIT.service 2>/dev/null || true
+OPT="nosuid,nodev"; [ -f "$SRC" ] && OPT="$OPT,loop"
 # FAT stores long names in UTF-16; without iocharset=utf8 the kernel shows anything non-ASCII as "?", and the
 # firmware (which asks for UTF-8 paths) reports E-8306 NO FILE for tracks such as "Beto’s Horns".
+RW=
 if [ "$(blkid -s TYPE -o value "$SRC" 2>/dev/null)" = vfat ]; then
-  OPT="$OPT,iocharset=utf8"; [ "$RX3_USB_WRITE" != 1 ] || OPT="$OPT,flush"   # flush: cues reach a stick soon after
+  OPT="$OPT,iocharset=utf8"; RW=,flush   # flush: cues reach a stick soon after
 fi
-mount -o $OPT,uid=$RX3_UID,gid=$RX3_UID "$SRC" $LOWER 2>/dev/null || mount -o $OPT "$SRC" $LOWER
-UNIT=rx3-overlay-$PORT
-systemctl stop $UNIT.service 2>/dev/null || true; systemctl reset-failed $UNIT.service 2>/dev/null || true
+attach_lower(){ mount -o $1,uid=$RX3_UID,gid=$RX3_UID "$SRC" $LOWER 2>/dev/null || mount -o $1 "$SRC" $LOWER; }
+# Writable only if the player can really write there: a write-protected or damaged stick, or one whose files belong to
+# someone else (ext4), is used read-only through the overlay, as with RX3_USB_WRITE=0.
+WRITE=0
 if [ "$RX3_USB_WRITE" = 1 ]; then
+  DB=$LOWER/PIONEER/rekordbox/export.pdb
+  if attach_lower "rw,noatime,$OPT$RW" &&
+     setpriv --reuid=$RX3_UID --regid=$RX3_UID --clear-groups sh -c '[ -w "$1" ] && { [ ! -e "$2" ] || [ -w "$2" ]; }' sh "$LOWER" "$DB"; then
+    WRITE=1
+  else
+    logger -t rx3 "$PORT: $SRC cannot be written by the player; using it read-only"
+    if mountpoint -q $LOWER; then umount $LOWER || umount -l $LOWER; fi
+  fi
+fi
+[ $WRITE = 1 ] || attach_lower "ro,$OPT"
+if [ $WRITE = 1 ]; then
   # No overlay: cues and analysis land on the stick. Edits kept on the card from before stay there, unused.
   mount --bind $LOWER $MP
   HOW="stick mounted writable at $MP ($SRC)"
@@ -66,4 +81,6 @@ $H/rx3-mtab.sh
 mkdir -p $R/tmp/rx3-labels; chmod 755 $R/tmp/rx3-labels
 LABEL=$(blkid -s LABEL -o value "$SRC" 2>/dev/null); [ -n "$LABEL" ] || LABEL=$(basename "$SRC")
 printf '%s\n' "$LABEL" > $R/tmp/rx3-labels/$PORT; chmod 644 $R/tmp/rx3-labels/$PORT
+# Says that what the player writes reaches the stick: without it, SETTINGS does not offer to record there.
+rm -f $R/tmp/rx3-labels/$PORT.rw; [ $WRITE = 0 ] || : > $R/tmp/rx3-labels/$PORT.rw
 echo "$HOW"
