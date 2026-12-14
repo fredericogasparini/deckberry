@@ -135,6 +135,7 @@ Measured with `vcgencmd pmic_read_adc` (VDD_CORE current x volt, 15 s averages),
 - What the firmware writes in the chroot: only root/settings/XdjSettings.dat (6 KB, MY SETTINGS and preferences),
   found by listing files newer than a marker after an emulator session; /tmp and /dev are tmpfs or bind mounts.
 - Stick edits are not written to the stick: fuse-overlayfs puts them in $RX3_USB/<key>/upper on the SD card.
+  With RX3_USB_WRITE=1 there is no overlay: the lower mount is writable and bound over the media folder.
 - Logs: RX3_LOGDIR=/run/rx3 (tmpfiles.d rule from install.sh, plus mkdir in rx3-start.sh). journald
   Storage=volatile, RuntimeMaxUse=32M (/etc/systemd/journald.conf.d/rx3.conf). The player's output goes through
   rx3-start.sh log_capped: head -c, then cat > /dev/null, so the player never gets SIGPIPE.

@@ -43,7 +43,7 @@ FIT=${RX3_FIT:-}
 # What the SETTINGS screen saved, as rx3-env.sh reads it on the Pi. The defaults are rx3-env.sh's too.
 export RX3_SETTINGS=$H/rx3-settings.conf
 export RX3_TEMPO_WHOLE_BPM="${RX3_TEMPO_WHOLE_BPM:-1}" RX3_BROWSE_BACK="${RX3_BROWSE_BACK:-1}" RX3_SEARCH_LATIN="${RX3_SEARCH_LATIN:-1}"
-export RX3_QUANTIZE="${RX3_QUANTIZE:-on}" RX3_RMX="${RX3_RMX:-1}" RX3_JOG_SCALE="${RX3_JOG_SCALE:-}" RX3_JOG_DEADZONE="${RX3_JOG_DEADZONE:-5}" RX3_XFADER_CURVE="${RX3_XFADER_CURVE:-2}"
+export RX3_USB_WRITE="${RX3_USB_WRITE:-0}" RX3_QUANTIZE="${RX3_QUANTIZE:-on}" RX3_RMX="${RX3_RMX:-1}" RX3_JOG_SCALE="${RX3_JOG_SCALE:-}" RX3_JOG_DEADZONE="${RX3_JOG_DEADZONE:-5}" RX3_XFADER_CURVE="${RX3_XFADER_CURVE:-2}"
 . "$H/rx3-settings.sh"; rx3_load_settings "$RX3_SETTINGS"
 TOUCH=${PCFAKE_TOUCH:-st}
 FILTER=${RX3_FILTER:-}
@@ -185,6 +185,12 @@ LD_PRELOAD="$RUN/pcfake.so" FAKEFB_PATH="$RUN/panel.fb" FAKETOUCH_DEV="$RUN/touc
 PIDS="$PIDS $!"
 if [ -p "$R/tmp/rx3pc-master" ]; then
     python3 -I "$HERE/audio-out.py" "$R/tmp/rx3pc-master" "$R/tmp/rx3pc-cue" >"$RUN/audio.log" 2>&1 &
+    PIDS="$PIDS $!"
+fi
+# The Bluetooth speaker (SETTINGS), with this PC's Bluetooth; the sound goes through its PipeWire (the Pi: BlueALSA).
+if command -v bluetoothctl >/dev/null; then
+    RX3_ROOT="$R" RX3_BT_PLAY="${RX3_BT_PLAY:-aplay -q -D pipewire:NODE=bluez_output.{mac_\}.1 -t raw -f S24_LE -c 2 -r 44100}" \
+        python3 "$H/rx3-bt.py" >"$RUN/bt.log" 2>&1 &
     PIDS="$PIDS $!"
 fi
 # The controller bridge, once the player is up (rx3-start.sh waits 4 s; emulation is slower).

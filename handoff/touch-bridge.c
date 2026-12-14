@@ -99,13 +99,20 @@ static void logs_tick(void){
  b[strcspn(b,"\n")]=0;for(char *c=b;*c;c++)if(*c<' '||*c>'~')return;
  if(!strcmp(b,"SAVING"))return;
  logs_until=0;logs_show(b);fprintf(stderr,"SETTINGS: save logs: %s\n",b);}
+/* The Bluetooth window: rx3-bt.py does the work; this sends it what was tapped. */
+#define BT_STATE RX3_ROOT_PATH "/tmp/rx3-bt"
+static void bt_send(const char *verb,const char *mac){
+ char m[40];int n=snprintf(m,sizeof m,"%s%s%s\n",verb,mac?" ":"",mac?mac:""),fd=open(RX3_ROOT_PATH "/tmp/rx3-bt-cmd",O_WRONLY|O_NONBLOCK|O_NOFOLLOW);
+ if(fd<0){perror("SETTINGS: bluetooth helper");return;}
+ if(write(fd,m,n)!=n)perror("SETTINGS: bluetooth helper");
+ close(fd);}
 static void set_init(void){
  state->set_open=state->set_scroll=state->set_zone=0;state->set_changed=0;state->set_item=-1;
  for(int i=0;i<SET_N;i++)if(set_items[i].action==DO_LOGS){logs_item=i;snprintf(state->set_text[i],SET_TEXT,"%s",set_items[i].names[0]);}
  for(int i=0;i<SET_N;i++)if(set_items[i].kind==SET_CHOICE){
   const char *v=getenv(set_items[i].env);set_start[i]=set_now[i]=set_index(i,v);set_show(i);}}
 static void set_release(void){state->set_zone=SZ_NONE;state->set_item=-1;state->hold_progress=0;}
-static void set_open(int on){set_release();if(on&&!logs_until&&logs_item>=0)logs_show(set_items[logs_item].names[0]);state->set_scroll=0;state->set_open=on;fprintf(stderr,"SETTINGS %s\n",on?"opened":"closed");}
+static void set_open(int on){set_release();if(state->set_open==4&&on!=4)bt_send("stop",0);if(on&&!logs_until&&logs_item>=0)logs_show(set_items[logs_item].names[0]);state->set_scroll=0;state->set_open=on;fprintf(stderr,"SETTINGS %s\n",on?"opened":"closed");}
 /* Going to or from the player's SHORTCUT and UTILITY screens. Their keys are toggles, so what to press depends on the
    screen that is up; the list stays in front until the new screen is there. Opening one that is already up only closes
    the list, and closing the list over one of them leaves it too, back to the decks. */
@@ -145,12 +152,17 @@ static void set_held(int zone,int item){
 /* A tap: a finger lifted where it went down. */
 static void set_tap(int zone,int item){
  if(zone==SZ_CLOSE&&state->set_open==3)state->set_open=1;   /* About: back to the list, where it was */
+ else if(zone==SZ_CLOSE&&state->set_open==4){bt_send("stop",0);state->set_open=1;}
+ else if(zone==SZ_BT_REFRESH)bt_send("scan",0);
+ else if(zone==SZ_BT_ROW||zone==SZ_BT_SIDE){struct bt_view v;
+  if(bt_read(BT_STATE,&v)&&item<v.n)bt_send(zone==SZ_BT_SIDE?"forget":v.dev[item].flag=='C'?"disconnect":"tap",v.dev[item].mac);}
  else if(zone==SZ_CLOSE)set_close();
  else if(zone==SZ_PREV||zone==SZ_NEXT){set_now[item]=set_next(item,set_now[item],zone==SZ_NEXT?1:-1);set_show(item);}
  else if(zone==SZ_DISCARD)for(int i=0;i<SET_N;i++){set_now[i]=set_start[i];set_show(i);}
  else if(zone==SZ_ITEM&&set_items[item].action==DO_SHORTCUT)set_go(SCR_SHORTCUT);
  else if(zone==SZ_ITEM&&set_items[item].action==DO_UTILITY)set_go(SCR_UTILITY);
  else if(zone==SZ_ITEM&&set_items[item].action==DO_ABOUT)state->set_open=3;
+ else if(zone==SZ_ITEM&&set_items[item].action==DO_BT){bt_send("open",0);state->set_open=4;}
  else if(zone==SZ_ITEM&&set_items[item].action==DO_LOGS)logs_start();}
 int main(int argc,char**argv){
  if(argc<3)return 2;
@@ -213,8 +225,10 @@ int main(int argc,char**argv){
     if(item>=0){f->region=R_UI+item;state->pressed|=1u<<item;
      if(item==UI_EJECT){f->slot=slot;state->hold_progress=0;command(K_USB_STOP,0,slot,0,0);fprintf(stderr,"EJECT USB%d: held\n",slot);}
     }else if(state->set_open){f->region=-1;
-     if(in_picture&&sfinger<0&&(state->set_open==1||state->set_open==3)&&!go){
-      int it=-1,z=state->set_open==3?about_hit(fwx,fwy):set_hit(state->set_scroll,state->set_changed!=0,fwx,fwy,&it);
+     if(in_picture&&sfinger<0&&(state->set_open==1||state->set_open>=3)&&!go){
+      int it=-1,z;struct bt_view v;
+      if(state->set_open==4){bt_read(BT_STATE,&v);z=bt_hit(&v,fwx,fwy,&it);}
+      else z=state->set_open==3?about_hit(fwx,fwy):set_hit(state->set_scroll,state->set_changed!=0,fwx,fwy,&it);
       f->region=R_SET;sfinger=i;sx=fwx;sy=fwy;sscroll=state->set_scroll;sdrag=0;state->hold_progress=0;state->set_item=it;state->set_zone=z;}
     }else if(in_picture&&scr==SCR_DECK&&(db=deck_button_at(fwx,fwy,&dd))>=0&&deck_bar_here(source_fb,dd)){
      /* VINYL / SLIP / Q: the deck's own key, held while the finger is down; the touch is not forwarded. */
@@ -242,14 +256,14 @@ int main(int argc,char**argv){
    }
    if(f->active&&!f->down){
     if(f->region==R_SET){int z=state->set_zone,it=state->set_item,tap=!sdrag&&!f->escalated;sfinger=-1;
-     if(state->set_open==1||state->set_open==3){set_release();if(tap)set_tap(z,it);}}
+     if(state->set_open==1||state->set_open>=3){set_release();if(tap)set_tap(z,it);}}
     if(f->region>=R_UI){int item=f->region-R_UI;state->pressed&=~(1u<<item);
      if(item<UI_NAV&&!f->escalated){if(state->set_open)set_open(0);command(ui_nav_key[item],0,0,0,0);command(ui_nav_key[item],2,0,0,0);
       /* Only the browse buttons are remembered: SOURCE (tapped again: back to the screen before) and SEARCH are told
          by the screen itself, and the browse screen they lead back to keeps its own button lit. */
       if(item==UI_BROWSE||item==UI_TAGLIST||item==UI_PLAYLIST)state->ui_nav=item;}
      if(item==UI_MENU&&!f->escalated&&!go){
-      if(state->set_open==1||state->set_open==3)set_close();
+      if(state->set_open==1||state->set_open>=3)set_close();
       else if(!state->set_open){command(K_MENU,0,0,0,0);command(K_MENU,2,0,0,0);}}
      if(item==UI_EJECT&&!f->escalated){command(K_USB_STOP,2,f->slot,0,0);fprintf(stderr,"EJECT USB%d: released early, cancelled\n",f->slot);}
      if(item==UI_EJECT)state->hold_progress=0;}

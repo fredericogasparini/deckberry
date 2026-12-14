@@ -12,6 +12,8 @@ while read -r cmd arg <&3; do
       [[ $arg =~ ^/media/usb[12]/[A-Za-z0-9]+$ ]] || continue
       sync
       if mountpoint -q "$R$arg"; then umount "$R$arg" 2>/dev/null || umount -l "$R$arg"; fi
+      # A writable stick (RX3_USB_WRITE=1) is flushed and marked clean here, so it can be pulled out.
+      port=${arg#/media/}; mount -o remount,ro "$RX3_USB/${port%%/*}/lower" 2>/dev/null
       $H/rx3-mtab.sh; logger -t rx3 "firmware unmounted $arg (USB STOP)" ;;
     brightness)
       [[ $arg =~ ^[1-5]$ ]] || continue

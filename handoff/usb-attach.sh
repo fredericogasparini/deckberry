@@ -1,5 +1,6 @@
 #!/bin/bash
-# Present a block device or image to the player as USB1/USB2 via a copy-on-write overlay (runs as root).
+# Present a block device or image to the player as USB1/USB2 (runs as root): through a copy-on-write overlay, so the
+# stick is never written, or with RX3_USB_WRITE=1 the stick itself, writable, as a real player uses it.
 # usage: usb-attach.sh <device-or-image> [usb1|usb2]
 # The mountpoint uses the real partition name (/media/usb1/sda1, /media/usb2/sdb1 ...) and a matching block node is
 # created in the chroot's /dev, because the firmware probes /dev/<basename of mount path> with libblkid.
@@ -14,11 +15,20 @@ LOWER=$RX3_USB/$PORT/lower
 mkdir -p "$LOWER" "$MP"
 for old in $R/media/$PORT/*; do mountpoint -q "$old" && umount -l "$old"; done
 mountpoint -q $LOWER && umount -l $LOWER
-OPT="ro,nosuid,nodev"; [ -f "$SRC" ] && OPT="$OPT,loop"
+OPT="ro,nosuid,nodev"; [ "$RX3_USB_WRITE" != 1 ] || OPT="rw,nosuid,nodev"; [ -f "$SRC" ] && OPT="$OPT,loop"
 # FAT stores long names in UTF-16; without iocharset=utf8 the kernel shows anything non-ASCII as "?", and the
 # firmware (which asks for UTF-8 paths) reports E-8306 NO FILE for tracks such as "Beto’s Horns".
-[ "$(blkid -s TYPE -o value "$SRC" 2>/dev/null)" = vfat ] && OPT="$OPT,iocharset=utf8"
+if [ "$(blkid -s TYPE -o value "$SRC" 2>/dev/null)" = vfat ]; then
+  OPT="$OPT,iocharset=utf8"; [ "$RX3_USB_WRITE" != 1 ] || OPT="$OPT,flush"   # flush: cues reach a stick soon after
+fi
 mount -o $OPT,uid=$RX3_UID,gid=$RX3_UID "$SRC" $LOWER 2>/dev/null || mount -o $OPT "$SRC" $LOWER
+UNIT=rx3-overlay-$PORT
+systemctl stop $UNIT.service 2>/dev/null || true; systemctl reset-failed $UNIT.service 2>/dev/null || true
+if [ "$RX3_USB_WRITE" = 1 ]; then
+  # No overlay: cues and analysis land on the stick. Edits kept on the card from before stay there, unused.
+  mount --bind $LOWER $MP
+  HOW="stick mounted writable at $MP ($SRC)"
+else
 # Use the physical USB's databases to identify this export.
 EXPORT_HASH=$(
   set -o pipefail
@@ -42,13 +52,13 @@ chown "$RX3_UID:$RX3_UID" "$UPPER" "$WORK"
 # Kernel overlayfs rejects case-insensitive (FAT) lower layers, so use fuse-overlayfs for the copy-on-write view.
 # fuse-overlayfs daemonises into the caller's cgroup, and systemd tears that cgroup down when a udev-spawned helper
 # exits (the overlay vanished 0.1 s after every hot-plug attach), so run it as its own transient unit instead.
-UNIT=rx3-overlay-$PORT
-systemctl stop $UNIT.service 2>/dev/null || true; systemctl reset-failed $UNIT.service 2>/dev/null || true
 # Every new export of a stick gets its own layers: keep this one and the one before, or the card fills up.
 ls -dt -- "$RX3_USB/$PORT/cow-$KEY-"* | tail -n +3 | while IFS= read -r old; do rm -rf -- "$old"; done
 systemd-run --quiet --unit=$UNIT --collect -- fuse-overlayfs -f -o lowerdir=$LOWER,upperdir=$UPPER,workdir=$WORK,allow_other,squash_to_uid=$RX3_UID,squash_to_gid=$RX3_UID $MP
 for i in $(seq 1 50); do mountpoint -q $MP && break; sleep 0.1; done
 mountpoint -q $MP || { echo "overlay for $PORT failed:"; journalctl -u $UNIT --no-pager | tail -5; exit 1; }
+HOW="overlay mounted at $MP (lower=$SRC ro, upper=$UPPER, unit $UNIT)"
+fi
 # Read-only block node for the firmware's libblkid probe (volume label / fs type); group 44 = the player's gid.
 if [ -b "$SRC" ]; then rm -f $R/dev/$PART; mknod $R/dev/$PART b 0x$(stat -c %t "$SRC") 0x$(stat -c %T "$SRC"); chown root:44 $R/dev/$PART; chmod 640 $R/dev/$PART; fi
 $H/rx3-mtab.sh
@@ -56,4 +66,4 @@ $H/rx3-mtab.sh
 mkdir -p $R/tmp/rx3-labels; chmod 755 $R/tmp/rx3-labels
 LABEL=$(blkid -s LABEL -o value "$SRC" 2>/dev/null); [ -n "$LABEL" ] || LABEL=$(basename "$SRC")
 printf '%s\n' "$LABEL" > $R/tmp/rx3-labels/$PORT; chmod 644 $R/tmp/rx3-labels/$PORT
-echo "overlay mounted at $MP (lower=$SRC ro, upper=$UPPER, unit $UNIT)"
+echo "$HOW"

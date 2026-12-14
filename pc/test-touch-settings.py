@@ -35,13 +35,13 @@ def drain(fd):
 def keys(): return [r[:2] for r in struct.iter_unpack('iiiifi', drain(ctl))]
 def state():
     b = open(ROOT + '/dev/rx3-ui-state', 'rb').read(); v = struct.unpack_from('IIiiiIiiiIii', b)
-    return dict(hold=v[5], open=v[7], scroll=v[8], changed=v[9], text=[b[48 + 12 * i:60 + 12 * i].split(b'\0')[0].decode() for i in range(18)])
+    return dict(hold=v[5], open=v[7], scroll=v[8], changed=v[9], text=[b[48 + 12 * i:60 + 12 * i].split(b'\0')[0].decode() for i in range(20)])
 fails = 0
 def check(what, ok):
     global fails
     if not ok: fails += 1; print('FAIL', what, state())
-MENU, RMX, JOG, PREV, NEXT = (1145, 25), 6, 8, 1000, 1200
-H = [124, 68, 68, 44, 68, 68, 68, 44, 68, 68, 68, 44, 68, 44, 68, 68, 68, 68]
+MENU, RMX, JOG, PREV, NEXT = (1145, 25), 7, 10, 1000, 1200
+H = [124, 68, 68, 68, 44, 68, 68, 68, 68, 44, 68, 68, 68, 44, 68, 44, 68, 68, 68, 68]
 def y(i, scroll=0): return 80 + sum(H[:i]) + H[i] // 2 - scroll
 # The player's screen, as rx3_screen() tells it: the browse header, or the size of a white title (0 lit samples: OTHER).
 def screen(name):
@@ -91,7 +91,7 @@ hold(MENU); tap(300, y(2)); time.sleep(2.8); check('never comes up: let go, list
 hold(MENU); tap(815, 25); check('SOURCE closes the list', state()['open'] == 0 and keys() == [(0x201, 0), (0x201, 2)])
 down(881, 25); time.sleep(0.8); check('BROWSE held: no SHORTCUT', keys() == []); up(); check('BROWSE', keys() == [(0x202, 0), (0x202, 2)])
 # Save logs to USB: a tap asks for it, and the button shows what the script wrote; not an old result.
-LOGS = 14
+LOGS = 16
 def result(t):
     with open(ROOT + '/tmp/new', 'w') as f: f.write(t + '\n')
     os.rename(ROOT + '/tmp/new', ROOT + '/tmp/rx3-save-logs'); time.sleep(0.4)
@@ -103,14 +103,31 @@ result('SAVING'); check('still', state()['text'][LOGS] == 'SAVING'); result('SAV
 tap(1100, y(LOGS, sc)); result('NO STICK'); check('again', drain(priv) == b'logs\n' and state()['text'][LOGS] == 'NO STICK')
 tap(*MENU); hold(MENU); check('SAVE again', state()['text'][LOGS] == 'SAVE' and state()['changed'] == 0); tap(*MENU); keys()
 # About: over the list; its X and a tap beside it go back to the list where it was, MENU closes both.
-hold(MENU); down(300, 700); move(300, 100); up(); sc = state()['scroll']; tap(300, y(17, sc)); check('About', state()['open'] == 3)
+hold(MENU); down(300, 700); move(300, 100); up(); sc = state()['scroll']; tap(300, y(19, sc)); check('About', state()['open'] == 3)
 tap(600, 400); down(600, 600); move(600, 200); up(); check('nothing under it moves', state()['open'] == 3 and state()['scroll'] == sc and state()['changed'] == 0)
 tap(1070, 150); check('X: back to the list', state()['open'] == 1 and state()['scroll'] == sc)
-tap(300, y(17, sc)); tap(60, 400); check('beside it: the same', state()['open'] == 1 and state()['scroll'] == sc)
-tap(300, y(17, sc)); keys(); tap(*MENU); check('MENU closes both', state()['open'] == 0 and keys() == [])
+tap(300, y(19, sc)); tap(60, 400); check('beside it: the same', state()['open'] == 1 and state()['scroll'] == sc)
+tap(300, y(19, sc)); keys(); tap(*MENU); check('MENU closes both', state()['open'] == 0 and keys() == [])
+# Bluetooth speaker: the window sends rx3-bt.py what was tapped, by the address in the row it draws.
+os.mkfifo(ROOT + '/tmp/rx3-bt-cmd'); bt = os.open(ROOT + '/tmp/rx3-bt-cmd', os.O_RDWR | os.O_NONBLOCK)
+with open(ROOT + '/tmp/rx3-bt', 'w') as f: f.write('B CONNECTED\nS x\nD AA:BB:CC:DD:EE:01 C One\nD AA:BB:CC:DD:EE:02 P Two\nD AA:BB:CC:DD:EE:03 - New\n')
+tap(*MENU); hold(MENU); keys()
+BT, sc = 3, state()['scroll']
+# Rows: my devices at 184 and 252, the others' heading, then 356 (settings-ui.h bt_row_y).
+tap(300, y(BT, sc)); check('Bluetooth window', state()['open'] == 4 and drain(bt) == b'open\n')
+tap(400, 214); check('the connected row disconnects', drain(bt) == b'disconnect AA:BB:CC:DD:EE:01\n')
+tap(400, 282); check('a row of mine connects', drain(bt) == b'tap AA:BB:CC:DD:EE:02\n')
+tap(1000, 214); check('disconnect', drain(bt) == b'disconnect AA:BB:CC:DD:EE:01\n')
+tap(1050, 282); check('the bin forgets', drain(bt) == b'forget AA:BB:CC:DD:EE:02\n')
+tap(1000, 384); check('not paired: a tap, no button', drain(bt) == b'tap AA:BB:CC:DD:EE:03\n')
+tap(400, 484); check('an empty row', drain(bt) == b'')
+tap(250, 728); check('refresh', drain(bt) == b'scan\n')
+down(600, 600); move(600, 200); up(); check('nothing under it moves', state()['open'] == 4 and state()['scroll'] == sc and drain(bt) == b'')
+tap(1070, 100); check('X: back to the list', state()['open'] == 1 and state()['scroll'] == sc and drain(bt) == b'stop\n')
+tap(300, y(BT, sc)); drain(bt); tap(*MENU); check('MENU closes both', state()['open'] == 0 and drain(bt) == b'stop\n'); keys()
 # Turn off: 3 s. It is near the end of the list.
 hold(MENU); down(300, 700); move(300, 100); up(); sc = state()['scroll']
-down(1100, y(16, sc)); time.sleep(2.5); check('not at 2.5 s', drain(priv) == b''); time.sleep(0.8); up(); check('Turn off', drain(priv) == b'poweroff\n')
+down(1100, y(18, sc)); time.sleep(2.5); check('not at 2.5 s', drain(priv) == b''); time.sleep(0.8); up(); check('Turn off', drain(priv) == b'poweroff\n')
 # RESTART: saves only what changed, then asks for the restart, and takes no more touches.
 tap(*MENU); hold(MENU); tap(NEXT, y(RMX)); down(1100, 750); time.sleep(2.2); up()
 check('restart', drain(priv) == b'restart\n' and state()['open'] == 2)

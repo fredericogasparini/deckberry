@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copy the logs to the USB stick: SETTINGS, "Save logs to USB". Run as root by rx3-priv.sh; by hand: sudo ./rx3-save-logs.sh
 # They go to a new folder, deckberry-logs/<date>/, on the first stick that takes them. This is the only thing here that
-# writes to a stick itself: the player only ever gets a copy-on-write view of it (usb-attach.sh). The stick is made
-# writable for these few seconds, nothing already on it is touched, and then it is read-only again.
+# writes to a stick itself (unless RX3_USB_WRITE=1, usb-attach.sh). A read-only stick is made writable for these few
+# seconds, nothing already on it is touched, and then it is read-only again.
 # The result goes to <chroot>/tmp/rx3-save-logs for the touch bridge to show (at most 11 characters).
 # RX3_SAVE_TO=DIR: write there and mount nothing (pc/run.sh; empty: no stick).
 . "$(dirname "$(readlink -f "$0")")/rx3-env.sh"
@@ -50,10 +50,14 @@ for port in usb1 usb2; do
   top=$RX3_USB/$port/lower
   mountpoint -q "$top" || continue
   found=1
-  trap 'mount -o remount,ro "$top"' EXIT; trap 'exit 1' TERM INT HUP
-  ok=0; mount -o remount,rw "$top" 2>/dev/null && save_to "$top" && ok=1
-  sync -f "$top"; mount -o remount,ro "$top" || logger -t rx3 "save logs: $port could not be made read-only again"
-  trap - EXIT
+  if findmnt -n -o OPTIONS "$top" | grep -q '^rw'; then        # RX3_USB_WRITE=1: leave it as it is
+    ok=0; save_to "$top" && ok=1; sync -f "$top"
+  else
+    trap 'mount -o remount,ro "$top"' EXIT; trap 'exit 1' TERM INT HUP
+    ok=0; mount -o remount,rw "$top" 2>/dev/null && save_to "$top" && ok=1
+    sync -f "$top"; mount -o remount,ro "$top" || logger -t rx3 "save logs: $port could not be made read-only again"
+    trap - EXIT
+  fi
   if [ $ok = 1 ]; then say "SAVED ${port^^}"; logger -t rx3 "logs saved to $port"; exit 0; fi
   logger -t rx3 "save logs: $port did not take them"
 done

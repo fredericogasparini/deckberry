@@ -135,6 +135,10 @@ else
   fi
 fi
 $H/input-hotplug.sh     # touchscreen if present, else USB mouse
+# The Bluetooth speaker (SETTINGS): pairs, connects and plays the shim's copy of the master on it. As root (BlueZ).
+systemctl reset-failed rx3-bt.service 2>/dev/null
+systemd-run --quiet --unit=rx3-bt --collect -p Restart=on-failure -p StandardOutput=append:$RX3_LOGDIR/rx3-bt.log \
+  -p StandardError=append:$RX3_LOGDIR/rx3-bt.log -E RX3_ROOT="$R" /usr/bin/python3 $H/rx3-bt.py
 
 # --- USB media: attach the first removable partition via copy-on-write overlay and notify -------
 # The firmware learns about a stick from "connect"/"mount" messages on its udev FIFOs; a message written before it

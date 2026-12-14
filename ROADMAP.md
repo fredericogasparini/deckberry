@@ -60,7 +60,7 @@ PAD FX2. The original plan:
 | Item | Why | Effort |
 |---|---|---|
 | Recording | The REC tab is there; where does the firmware write, and can it reach a stick through the overlay? The wish (2026-12-13): record the set. | M |
-| **Bluetooth screen** | In the SETTINGS list: the devices around, to connect a speaker (audio) or a controller (MIDI). Bluetooth sound arrives late, so a speaker is for listening, not for mixing by; to find out: the delay of MIDI, and whether a speaker can play next to the controller's sound card | L |
+| **Bluetooth screen** | The speaker is written (SETTINGS, 2026-12-13), not yet tried with a real one. Left: a controller over Bluetooth MIDI (to find out: its delay) | M |
 | ~~MIC / AUX~~ | **Dropped** | — |
 | ~~Sticks in the newer library format~~ | **Not applicable**: this firmware does not read the newer library format; export the stick in the classic format (`export.pdb`) | — |
 | ~~Player network link / library software link~~ | **Dropped** | — |

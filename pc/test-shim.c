@@ -1,8 +1,30 @@
 /* The calculations of the player shim (handoff/shim-logic.h): SEARCH without accents and the whole-BPM tempo fader.
    gcc -O2 -Wall -o /tmp/test-shim pc/test-shim.c && /tmp/test-shim */
 #include <assert.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static long long fake_now=5000000;static long long now_us(void){return fake_now;}
+#define BT_FIFO "/tmp/test-shim-bt"
+#include "../handoff/bt-tee.h"
+/* The copy of the master for a Bluetooth speaker (handoff/bt-tee.h). */
+static void test_bt_tee(void){
+ static char in[20000],out[70000];for(int i=0;i<(int)sizeof in;i++)in[i]=(char)(i*7);
+ unlink(BT_FIFO);
+ bt_tee("rx3out",6,2,in,64);assert(bt_fd<0);                      /* no FIFO: nothing happens */
+ assert(!mkfifo(BT_FIFO,0600));
+ bt_tee("rx3out",6,2,in,64);assert(bt_fd<0);                      /* looked for once a second, not every block */
+ fake_now+=2000000;
+ bt_tee("rx3cue",6,2,in,64);bt_tee("rx3out",2,2,in,64);assert(bt_fd<0);   /* headphones, another format */
+ bt_tee("rx3out",6,2,in,64);assert(bt_fd>=0&&read(bt_fd,out,sizeof out)==512&&!memcmp(in,out,512));
+ bt_tee("rx3out",6,2,in,2500);assert(read(bt_fd,out,sizeof out)==20000&&!memcmp(in,out,20000));
+ for(int i=0;i<1000;i++)bt_tee("rx3out",6,2,in,64);               /* nobody reading: drops, never blocks */
+ int n=(int)read(bt_fd,out,sizeof out);assert(n>0&&n%512==0);     /* and only whole blocks */
+ unlink(BT_FIFO);
+}
 #include "../handoff/shim-logic.h"
 
 int main(void){
@@ -24,6 +46,7 @@ int main(void){
   }
  }
  assert(whole_bpm_slider(0.f,124,&range[0])==0.f);
+ test_bt_tee();
  puts("test-shim: ok");
  return 0;
 }

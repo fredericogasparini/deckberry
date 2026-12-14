@@ -32,6 +32,7 @@ card and a 1024x600 HDMI panel with USB touch. User-facing docs: [README.md](REA
 | `handoff/control-shim.c` | Also preloaded: reads key commands from the `/dev/rx3-control` FIFO and injects them into the firmware's key queue; publishes the panel LED table to `/tmp/rx3-leds`; sets up the mixer; runtime hooks (accent-free search) |
 | `handoff/patch-player.py` | Static patches to the player binary (`rbp` → `rbp-pi`): clock, drawing depth (`RX3_FW_BPP`), GPIO stubs, audio profile |
 | `handoff/fb-present.c`, `pi-controls.h`, `scale-kernel.h` | Host-side presenter: scales the snapshot to the panel, draws the side column and in-picture buttons, recognises the firmware's screens from pixels |
+| `handoff/rx3-bt.py`, `bt-tee.h` | The Bluetooth speaker: the shim's copy of the master (FIFO), pairing with `bluetoothctl`, playing through BlueALSA |
 | `handoff/settings-ui.h`, `rx3-settings.sh` | The SETTINGS list: its items, geometry and file (both C programs); the safe reader of `rx3-settings.conf` |
 | `handoff/touch-bridge.c` | Touch/mouse → the firmware's touch device, and the side column's buttons |
 | `handoff/controller-bridge.py`, `controllers.py` | MIDI from the controller → firmware keys; firmware LEDs → controller lights and meters |
@@ -104,6 +105,8 @@ gcc -O2 -Wall -Wno-misleading-indentation -Wno-unused-function -o /tmp/test-layo
 gcc -O2 -Wall -Wno-unused-function -o /tmp/test-settings pc/test-settings.c && /tmp/test-settings
 python3 pc/test-touch-settings.py                # the touch bridge on the SETTINGS list
 python3 pc/test-bridge.py                        # the controller bridge: MIDI in, player keys out
+python3 pc/test-bt.py                            # the Bluetooth helper, with a stand-in bluetoothctl
+bash pc/test-usb-attach.sh                       # how a stick is mounted, RX3_USB_WRITE off and on
 gcc -O2 -Wall -o /tmp/test-shim pc/test-shim.c && /tmp/test-shim   # handoff/shim-logic.h
 docker run --rm -v "$PWD:/w:ro" -w /w rx3-pc sh -c 'arm-linux-gnueabi-gcc -O2 -w -static -ffunction-sections -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all -o /tmp/t pc/test-rmx.c && qemu-arm /tmp/t'   # the RMX row
 ```

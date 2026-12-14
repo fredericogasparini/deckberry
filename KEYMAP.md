@@ -120,10 +120,21 @@ The controller's lights follow the firmware's own LEDs, with the timing the libr
   | Tempo in whole BPM | OFF, ON | `RX3_TEMPO_WHOLE_BPM` |
   | Quantize at start | OFF, ON, PLAYER (as the player or the stick has it) | `RX3_QUANTIZE` |
   | RMX | OFF, ON | `RX3_RMX` |
+  | Save cues to USB | OFF, ON: see README, `RX3_USB_WRITE` | `RX3_USB_WRITE` |
   | Jog sensitivity | AUTO, 0.50 to 1.50 | `RX3_JOG_SCALE` |
   | Jog dead zone | OFF, 3, 5, 8, 12 | `RX3_JOG_DEADZONE` |
   | Crossfader curve | 1, 2, 3: the one SMART FADER switches on | `RX3_XFADER_CURVE` |
   | Picture filter | SMOOTH, SHARP, AREA, FAST | `RX3_FILTER` (empty, `area-sharp`, `area`, `nearest`) |
+
+  *Bluetooth speaker*, under *Firmware settings*, shows CONNECTED, DISCONNECTED or OFF and opens a window that applies
+  at once, without a restart. Opening it turns the Pi's Bluetooth on and searches (not while music plays); **REFRESH**
+  searches again. *My devices* are the speakers paired before, *Other devices* what the search found. Put a new speaker
+  in pairing mode and tap it: the master plays on it as well as on the controller, and the headphones stay on the
+  controller. A tap on the connected one, which shows **DISCONNECT**, disconnects it, a disconnected one of yours has a bin to forget it. Three moving dots by
+  *Other devices* mean it is turning on or searching, and in place of CONNECT, that it is connecting; words appear only when something fails. Closing the window
+  with no speaker connected turns Bluetooth off; a connected speaker is connected again at the next start. Bluetooth
+  sound arrives late: listen on it, mix on the headphones. Use the speaker's own volume; the controller's MASTER knob
+  is not expected to change it.
 - **Status badge** **(fork)** at the foot of the side column (without one: a thin strip along the bottom edge), empty
   while all is well: **AUDIO STOP** (the firmware's
   audio stopped), **LOW POWER** (under-voltage), **CPU SLOW** (throttling), **HOT nn C** (amber from 75 °C, red from

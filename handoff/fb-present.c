@@ -376,11 +376,23 @@ static void meters_draw(int y){
   if(i){int bw=w-48;fw_box(x+24,y+h-14,bw,4,0x393c39);if(v[i]>0)fw_box(x+24,y+h-14,bw*v[i]/100,4,UI_BLUE);}
   else if(v[0]>=0){int hot=v[0]>=TEMP_HOT,warm=v[0]>=TEMP_WARM,pw=130;
    fw_box(x+w-24-pw,y+46,pw,44,hot?0xc82828:warm?0xe0a000:0x2e7d32);fw_text(x+w-24-pw/2,y+68,hot?"HOT":warm?"WARM":"NORMAL",14,0xffffff);}}}
+/* What rx3-bt.py says, for the list's Bluetooth row and for its window; read while SETTINGS is open. */
+static struct bt_view bt;
+static int bt_dot;          /* which of the three dots is lit while rx3-bt.py works */
+static void bt_poll(int open){
+ static long next;static int was;long t;if(!open){next=0;return;}t=now_us();
+ bt_dot=open==4&&(bt.busy||bt.connecting[0])?(int)(t/300000%3):0;
+ if(t<next&&open==was)return;
+ was=open;next=t+(open==4?250000:1000000);
+ if(!bt_read(RX3_ROOT_PATH "/tmp/rx3-bt",&bt))snprintf(bt.status,sizeof bt.status,"Bluetooth is not available");}
 static unsigned set_hash(const struct ui_state *st){   /* of all that shows; also wakes the main loop */
+ bt_poll(st->set_open);
  meters_poll(st->set_open);if(!st->set_open)return 0;
  unsigned h=2166136261u;const unsigned char *p=(const unsigned char*)&st->set_open,*e=(const unsigned char*)(st+1);
  while(p<e)h=(h^*p++)*16777619u;
  for(int i=0;i<AB_N;i++)for(const char *c=about[i];*c;c++)h=(h^(unsigned char)*c)*16777619u;
+ h=(h^(unsigned)bt_dot)*16777619u;
+ for(size_t i=0;i<sizeof bt;i++)h=(h^((const unsigned char*)&bt)[i])*16777619u;
  h=(h^st->hold_progress)*16777619u;h=(h^(unsigned)(meter_temp+1)^(unsigned)(meter_cpu+1)<<10^(unsigned)(meter_ram+1)<<20)*16777619u;return h?h:1;}
 /* A button that is held: its own text, or the progress while the finger is on it. */
 static void set_hold_button(int x,int y,int w,int h,int held,int pct,uint32_t face,const char *t,const char *sub){
@@ -406,10 +418,40 @@ static void about_draw(const struct ui_state *st){
  fw_text(mid,y+h-49,"The RMX is under the Mozilla Public License 2.0.",9,0x9a9a9a);
  fw_text(mid,y+h-28,"Not affiliated with the manufacturer of the player or of the controller.",9,0x9a9a9a);
  uint32_t face=st->set_zone==SZ_CLOSE?UI_DOWN:UI_FILL;fw_button(ABOUT_CLOSE_X,y+12,SET_CLOSE_W,48,face,1);fw_icon(ABOUT_CLOSE_X+11,y+12,48,48,IC_CLOSE,UI_INK,face);}
+static void bt_button(int x,int y,int w,int down,const char *t){
+ fw_button(x,y,w,BT_BUTTON_H,down?UI_DOWN:UI_FILL,1);fw_text(x+w/2,y+BT_BUTTON_H/2,t,16,0xffffff);}
+/* A waste bin on a button, for "forget". */
+static void bt_bin(int x,int y,int down){
+ uint32_t face=down?UI_DOWN:UI_FILL;fw_button(x,y,SET_CLOSE_W,BT_BUTTON_H,face,1);
+ int cx=x+SET_CLOSE_W/2,cy=y+BT_BUTTON_H/2;
+ fw_box(cx-5,cy-14,10,3,UI_INK);fw_box(cx-13,cy-11,26,3,UI_INK);fw_box(cx-10,cy-5,20,19,UI_INK);
+ fw_box(cx-5,cy-2,3,13,face);fw_box(cx+2,cy-2,3,13,face);}
+static void bt_dots(int x,int cy){for(int k=0;k<3;k++)fw_box(x+k*18,cy-4,9,9,k==bt_dot?0xffffff:0x5a5d5a);}
+static void bt_draw(const struct ui_state *st){
+ for(int i=0;i<FW_W*FW_H;i++)comp[i]=(comp[i]>>2)&0x3f3f3f;   /* the list, dimmed */
+ fw_box(BT_X-1,BT_Y-1,BT_W+2,BT_H+2,UI_EDGE);fw_box(BT_X,BT_Y,BT_W,BT_H,0x000000);
+ fw_text_left(BT_ROW_X,BT_Y+38,"Bluetooth speaker",19,0xffffff);
+ if(bt.mine)fw_text_left(BT_ROW_X,BT_LIST_Y+20,"MY DEVICES",12,0x9a9a9a);
+ {int hy=bt_other_head_y(&bt)+20;fw_text_left(BT_ROW_X,hy,"OTHER DEVICES",12,0x9a9a9a);
+  if(bt.busy)bt_dots(BT_ROW_X+label_get("OTHER DEVICES",12)->w+16,hy);}
+ for(int i=0;i<bt.n;i++){int y=bt_row_y(&bt,i),cy=y+SET_ROW_H/2-2,on=st->set_item==i,paired=i<bt.mine,here=bt.dev[i].flag=='C';
+  int sx=BT_ROW_X+BT_ROW_W-BT_SIDE_W,bin=paired&&!here;
+  fw_box(BT_ROW_X,y,BT_ROW_W,SET_ROW_H-6,on&&st->set_zone==SZ_BT_ROW?UI_DOWN:0x181818);
+  if(here)fw_box(BT_ROW_X,y,6,SET_ROW_H-6,UI_BLUE);
+  fw_text_left(BT_ROW_X+24,cy,bt.dev[i].name,17,UI_INK);
+  /* The row does the one thing there is to do (connect or disconnect); the bin forgets. */
+  const char *what=here?"DISCONNECT":"CONNECT";
+  int end=(bin?sx:BT_ROW_X+BT_ROW_W)-24;
+  if(!strcmp(bt.dev[i].mac,bt.connecting))bt_dots(end-45,cy);
+  else fw_text_left(end-label_get(what,14)->w,cy,what,14,0x9a9a9a);
+  if(bin)bt_bin(sx+8,y+7,on&&st->set_zone==SZ_BT_SIDE);}
+ bt_button(BT_REFRESH_X,BT_BUTTON_Y,BT_BUTTON_W,st->set_zone==SZ_BT_REFRESH,"REFRESH");
+ if(bt.status[0])fw_text_left(BT_REFRESH_X+BT_BUTTON_W+24,BT_BUTTON_Y+BT_BUTTON_H/2,bt.status,14,0x9a9a9a);   /* only what failed */
+ uint32_t face=st->set_zone==SZ_CLOSE?UI_DOWN:UI_FILL;fw_button(BT_CLOSE_X,BT_Y+12,SET_CLOSE_W,48,face,1);fw_icon(BT_CLOSE_X+11,BT_Y+12,48,48,IC_CLOSE,UI_INK,face);}
 static void settings_draw(const struct ui_state *st){
  int bar=st->set_changed!=0||st->set_open==2,scroll=set_clamp(st->set_scroll,bar),bottom=set_bottom(bar);
  fw_box(0,0,FW_W,FW_H,0x000000);
- for(int i=0;i<SET_N;i++){const struct set_item *s=&set_items[i];int y=set_item_y(i,scroll),h=set_item_h(i),cy=y+h/2,on=st->set_item==i;
+ for(int i=0;i<SET_N;i++){const struct set_item *s=&set_items[i];int y=set_item_y(i,scroll),h=set_item_h(i),cy=y+h/2,on=st->set_item==i&&st->set_open==1;
   if(y+h<=SET_HEAD_H||y>=bottom)continue;
   if(s->kind==SET_METERS){meters_draw(y);continue;}
   if(s->kind==SET_SECTION){fw_text_left(32,cy+3,s->label,12,0x9a9a9a);continue;}
@@ -417,6 +459,8 @@ static void settings_draw(const struct ui_state *st){
   fw_box(SET_X,y,SET_W,h,s->kind==SET_LINK&&on?UI_DOWN:0x181818);fw_box(SET_X,y+h-1,SET_W,1,0x313031);
   if(changed)fw_box(SET_X,y,6,h-1,UI_BLUE);
   fw_text_left(40,cy,s->label,17,UI_INK);
+  if(s->action==DO_BT&&bt.link[0])
+   fw_text_left(SET_X+SET_W-76-label_get(bt.link,14)->w,cy,bt.link,14,!strcmp(bt.link,"CONNECTED")?0x4aa8ff:0x9a9a9a);
   if(s->kind==SET_LINK)fw_icon(SET_X+SET_W-60,y+10,48,48,IC_NEXT,UI_INK,on?UI_DOWN:0x181818);
   else if(s->kind==SET_BUTTON){char t[SET_TEXT];memcpy(t,st->set_text[i],SET_TEXT);t[SET_TEXT-1]=0;
    fw_button(bx,by,SET_BOX_W,bh,on?UI_DOWN:UI_FILL,1);fw_text(bx+SET_BOX_W/2,cy,t,16,0xffffff);}
@@ -455,7 +499,7 @@ static void ui_frame(int took,int all,const struct ui_state *st){
  /* SETTINGS covers the picture: the player goes on underneath, but only a change in the list is drawn. */
  {static unsigned last;unsigned now=set_hash(st);if(now||last)memset(rowdirty,now!=last||all||sig!=ui_shown,sizeof rowdirty);
   last=now;ui_shown=sig;set_shown=now!=0;}
- if(set_shown){if(rowdirty[0]){settings_draw(st);if(st->set_open==3)about_draw(st);}}
+ if(set_shown){if(rowdirty[0]){settings_draw(st);if(st->set_open==3)about_draw(st);if(st->set_open==4)bt_draw(st);}}
  else for(int y=0;y<FW_H;y++)if(rowdirty[y])memcpy(comp+(size_t)y*FW_W,prev+(size_t)y*FW_W,FW_W*4);
  int active=set_shown?UI_MENU:ui_nav_active(ui_scr,st->ui_nav),x,y,w,h;
  /* The bar's backing: the header's own colour (taken right of the bar, left of INFO), so nothing it covers (timers,

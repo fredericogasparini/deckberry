@@ -412,6 +412,29 @@ after that. Unless a change says otherwise, it has been tested only in the PC em
 - Checked on the PC: that test under qemu; the maintainer saw the new row working in the emulator (before the X-PAD
   lengths changed to 1/8 - 2/1). Taps on the effects panel and every BEAT FX one by one: not checked. Not on a Pi.
 
+## Cues saved to the stick
+
+- New setting *Save cues to USB* (`RX3_USB_WRITE`, off by default): the stick is mounted writable instead of behind the
+  copy-on-write overlay, so cues and analysis go to it, as on a real player. EJECT flushes it and makes it read-only.
+- Checked on the PC: `pc/test-usb-attach.sh` (stand-in mount commands) and the SETTINGS tests. Not with a real stick,
+  and not yet whether the library software reads what the player wrote. The PC emulator still works on its own copy.
+
+## Bluetooth speaker
+
+- SETTINGS, *Bluetooth speaker* (with CONNECTED, DISCONNECTED or OFF on its row): opening it turns Bluetooth on and
+  searches; REFRESH; *My devices* (a tap connects or disconnects, a bin forgets) and *Other devices*; closing it with nothing connected turns
+  Bluetooth off. A connected speaker gets a copy of
+  the master; the controller's outputs 1/2 (master) and 3/4 (headphones) go on as before. It applies at once, without a
+  restart. The speaker is remembered and connected again at the next start. It never searches or reconnects by itself while
+  music plays.
+- The player shim copies the master into a FIFO (`bt-tee.h`), never waiting on it; `rx3-bt.py` (unit `rx3-bt`) pairs
+  with `bluetoothctl` and plays through BlueALSA. New packages: `bluez`, `bluez-alsa-utils` (`./install.sh deps`).
+- The speaker is late (Bluetooth), so it is for listening, not for mixing by. Its volume is its own: the controller's
+  MASTER knob is not expected to change it.
+- Checked on the PC: `pc/test-bt.py` (stand-in `bluetoothctl`), the tee in `pc/test-shim.c`, the window in the SETTINGS
+  tests and drawn at 1024x600; the shim and PC programs build. Earbuds paired and connected on the PC. **Not tried: a real speaker**, the copy from the running
+  player, BlueALSA, the delay, dropouts, Wi-Fi next to Bluetooth, and anything on a Pi.
+
 ## Still to check on a Pi
 
 - The 1024x600 HDMI panel: EDID, `RX3_DISPLAY=hdmi` and the USB touch axes.

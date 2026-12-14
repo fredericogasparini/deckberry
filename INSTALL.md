@@ -28,8 +28,13 @@ If you prefer to install the packages yourself instead of `./install.sh deps`:
 sudo apt update
 sudo apt install -y fuse-overlayfs uhubctl exfatprogs alsa-utils python3-pil python3-cryptography \
                     gcc build-essential gcc-arm-linux-gnueabi rsync p7zip-full \
-                    libfreetype6-dev pkg-config fonts-liberation fonts-dejavu-core gpiod
+                    libfreetype6-dev pkg-config fonts-liberation fonts-dejavu-core gpiod \
+                    bluez bluez-alsa-utils
 ```
+
+`bluez` and `bluez-alsa-utils` are for the Bluetooth speaker (SETTINGS). After installing them on a player that is
+already set up, run `./install.sh` again, then `sudo systemctl restart rx3`. Its log is `rx3-bt.log`. Not yet tried on a
+Pi with a real speaker.
 
 Note that two of these are not named after the command they provide: the `arm-linux-gnueabi-gcc`
 compiler comes from **`gcc-arm-linux-gnueabi`**, and `7z` comes from **`p7zip-full`**.

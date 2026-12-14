@@ -27,6 +27,24 @@ int main(void){
   int z=set_hit(0,0,SET_RESTART_X+9,760,&it);CHECK(z!=SZ_RESTART&&z!=SZ_DISCARD);
   CHECK(set_hit(300,0,1220,30,&it)==SZ_CLOSE&&set_hit(300,0,600,30,&it)==SZ_NONE);}
  CHECK(about_hit(ABOUT_CLOSE_X+20,ABOUT_Y+30)==SZ_CLOSE&&about_hit(20,400)==SZ_CLOSE&&about_hit(640,400)==SZ_NONE);
+ /* The Bluetooth window: what rx3-bt.py wrote (paired speakers first, whatever the order), its rows and buttons. */
+ {char p[]="/tmp/test-bt-XXXXXX";int bfd=mkstemp(p),row;struct bt_view v;CHECK(bfd>=0);
+  const char *t="B CONNECTED\nS Could not connect\nW\nW AA:BB:CC:DD:EE:02\nD AA:BB:CC:DD:EE:02 - Other\nD AA:BB:CC:DD:EE:01 C My Speaker\njunk\n";CHECK(write(bfd,t,strlen(t))>0);close(bfd);
+  CHECK(bt_read(p,&v)&&v.n==2&&v.mine==1&&!strcmp(v.link,"CONNECTED")&&!strcmp(v.status,"Could not connect")&&v.busy&&!strcmp(v.connecting,"AA:BB:CC:DD:EE:02"));
+  CHECK(!strcmp(v.dev[0].mac,"AA:BB:CC:DD:EE:01")&&v.dev[0].flag=='C'&&!strcmp(v.dev[0].name,"My Speaker")&&v.dev[1].flag=='-');
+  int right=BT_ROW_X+BT_ROW_W-20,y0=bt_row_y(&v,0)+10,y1=bt_row_y(&v,1)+10;
+  CHECK(bt_hit(&v,400,y0,&row)==SZ_BT_ROW&&row==0&&bt_hit(&v,right,y0,&row)==SZ_BT_ROW&&row==0);   /* connected: all of it */
+  v.dev[0].flag='P';CHECK(bt_hit(&v,right,y0,&row)==SZ_BT_SIDE&&row==0&&bt_hit(&v,400,y0,&row)==SZ_BT_ROW);v.dev[0].flag='C';
+  CHECK(bt_hit(&v,right,y1,&row)==SZ_BT_ROW&&row==1);              /* not paired: no button */
+  CHECK(bt_hit(&v,400,bt_other_head_y(&v)+10,&row)==SZ_NONE&&row==-1&&bt_hit(&v,400,y1+SET_ROW_H,&row)==SZ_NONE);
+  CHECK(bt_hit(&v,BT_REFRESH_X+9,BT_BUTTON_Y+9,&row)==SZ_BT_REFRESH);
+  CHECK(bt_hit(&v,BT_CLOSE_X+20,BT_Y+30,&row)==SZ_CLOSE&&bt_hit(&v,20,400,&row)==SZ_CLOSE);
+  /* Many of both: two rows stay for the search, and it all fits above the button. */
+  FILE *o=fopen(p,"w");for(int i=0;i<20;i++)fprintf(o,"D AA:BB:CC:DD:EE:%02d %c s\n",i,i<10?'P':'-');fclose(o);
+  CHECK(bt_read(p,&v)&&v.n==BT_ROWS&&v.mine==BT_ROWS-BT_OTHER_MIN&&v.dev[v.mine].flag=='-');
+  CHECK(bt_row_y(&v,v.n-1)+SET_ROW_H<=BT_BUTTON_Y&&BT_Y+BT_H<=800&&BT_Y>=SET_HEAD_H);
+  o=fopen(p,"w");fputs("D AA:BB:CC:DD:EE:09 - s\n",o);fclose(o);CHECK(bt_read(p,&v)&&v.mine==0&&bt_row_y(&v,0)==BT_LIST_Y+BT_HEAD_H);
+  unlink(p);CHECK(!bt_read(p,&v)&&v.n==0);}
  CHECK(SET_DISCARD_X+SET_DISCARD_W<SET_RESTART_X&&SET_CLOSE_X>1176&&SET_ROW_H>=64);
  /* The file: one change keeps every other line, a value set by hand included; an empty value is written too. */
  char path[]="/tmp/test-settings-XXXXXX",b[1024];int fd=mkstemp(path),ix[SET_MAX]={0};CHECK(fd>=0);

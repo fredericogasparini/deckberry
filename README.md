@@ -127,6 +127,7 @@ saves them in `handoff/rx3-settings.conf`, which overrides both; delete that fil
 | `RX3_TEMPO_WHOLE_BPM` | `1` | The tempo fader moves in whole BPM (124.0, 125.0, 126.0...). `0` keeps the firmware's fine steps. |
 | `RX3_BROWSE_BACK` | `1` | The BROWSE knob push in a list of tracks goes back a level (like SHIFT + push). `0` keeps the firmware's push, which opens the track's menu. |
 | `RX3_QUANTIZE` | `on` | QUANTIZE on both decks at start: `on` or `off`. |
+| `RX3_USB_WRITE` | `0` | `1`: cues and analysis are written to the stick itself, as on a real player (SETTINGS, *Save cues to USB*). Use EJECT before pulling it out, or its library can be damaged. `0`: the stick is never written and edits stay on the SD card. |
 | `RX3_AUTO_RESTART` | `1` | Restarts the player if it stops or its audio stops. |
 | `RX3_LOGDIR` | `/run/rx3` | Where the `rx3-*.log` files go. The default is RAM, so the SD card is not written during a set and the logs are lost on a reboot (SETTINGS, *Save logs to USB* copies them to the stick first); `~` keeps them on the card. |
 | `RX3_LOG_MAX_MB` | `20` | `rx3-player.log` stops growing at this size until the next start. `0`: no limit. |
@@ -159,8 +160,15 @@ saves them in `handoff/rx3-settings.conf`, which overrides both; delete that fil
 
 On the touch screen: the side column (SOURCE, BROWSE, TAG LIST, PLAYLIST, SEARCH, MENU; without spare width,
 as at 1280x800, a top bar with the same six), VINYL / SLIP / Q in
-each deck's title bar, the effects panel (BEAT FX and COLOR FX) on the deck screen, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, SHORTCUT, UTILITY, restart, turn off), and the
+each deck's title bar, the effects panel (BEAT FX and COLOR FX) on the deck screen, EJECT USBn on SOURCE, the SETTINGS list on MENU held (settings, Bluetooth speaker, SHORTCUT, UTILITY, restart, turn off), and the
 RMX: the BEAT FX tab becomes a remix row (rolls, drum sounds, OVERDUB, KEY).
+
+## Bluetooth speaker
+
+SETTINGS, *Bluetooth speaker*, turns Bluetooth on, searches, connects a speaker and plays the master on it, next to the controller
+([KEYMAP.md](KEYMAP.md)). It needs the `bluez` and `bluez-alsa-utils` packages (`./install.sh deps`; an update with
+`install-rx3.sh --update` installs them). The sound arrives late, so it is for listening, not for mixing by.
+**Not yet tried with a real speaker.**
 
 ## Optional Pi cleanup
 

@@ -315,11 +315,12 @@ static void pace(struct outpcm *o,unsigned long frames){
    logs when this stops, which is how a crash loop in that thread shows up. */
 long long rx3_last_audio_write;
 long long rx3_now_us(void){return now_us();}
+#include "bt-tee.h"
 long snd_pcm_writei(void *pcm,const void *buf,unsigned long frames){
  REAL(snd_pcm_writei,long,(void*,const void*,unsigned long));
  lk();
  struct outpcm *o=out_of(pcm);
- if(o)rx3_last_audio_write=now_us();
+ if(o){rx3_last_audio_write=now_us();bt_tee(o->target,o->format,o->channels,buf,(long)frames);}
  if(o){
   if(o->lost){
    long long t=now_us();

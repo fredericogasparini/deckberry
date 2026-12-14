@@ -6,7 +6,7 @@ rx3_load_settings(){
   [ -f "$1" ] || return 0
   while IFS='=' read -r rx3_k rx3_v || [ -n "$rx3_k" ]; do
     case "$rx3_k=$rx3_v" in
-      RX3_TEMPO_WHOLE_BPM=[01]|RX3_RMX=[01]) ;;
+      RX3_TEMPO_WHOLE_BPM=[01]|RX3_RMX=[01]|RX3_USB_WRITE=[01]) ;;
       RX3_QUANTIZE=off|RX3_QUANTIZE=on|RX3_QUANTIZE=firmware) ;;
       RX3_JOG_SCALE=|RX3_JOG_SCALE=[0-9].[0-9]|RX3_JOG_SCALE=[0-9].[0-9][0-9]) ;;
       RX3_JOG_DEADZONE=[0-9]|RX3_JOG_DEADZONE=[0-9][0-9]) ;;

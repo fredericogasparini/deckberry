@@ -27,6 +27,7 @@ handoff/rx3.conf
 handoff/rx3-display.conf
 handoff/rx3-settings.conf
 handoff/rx3-settings.conf.new
+handoff/rx3-bluetooth
 
 # our chat handoff notes (local only)
 HANDOFF.md

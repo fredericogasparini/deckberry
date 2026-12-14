@@ -115,7 +115,7 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 - USB mouse works as a pointer when there is no touch panel.
 
 **USB media**
-- Two sticks as USB1 and USB2 through a copy-on-write overlay, so the sticks themselves are never written.
+- Two sticks as USB1 and USB2 through a copy-on-write overlay, so the sticks themselves are never written (unless *Save cues to USB* is on).
 - Hot-plug, USB STOP (hold), physical removal and re-insert, all without a restart.
 - Library browsing (exported library), track load, playback on both decks, waveforms, BPM, hot cues.
 - FAT sticks with non-ASCII file names (curly quotes, accents) load (no more E-8306 NO FILE).
@@ -160,6 +160,12 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 
 ## Still to check on a Pi
 
+- The Bluetooth speaker (SETTINGS): **no real speaker was tried yet**; on the PC there is `pc/test-bt.py` with a
+  stand-in `bluetoothctl`, the window drawn at 1024x600 and its touch test. On the Pi: `./install.sh deps` brings
+  BlueALSA, search and pair, hear the master, headphones still on the controller, the delay, clicks and dropouts with
+  both decks playing (and with Wi-Fi on), switching the speaker off and on, reconnecting after a reboot, DISCONNECT, and
+  Bluetooth going off when the window is closed with nothing connected. On the PC the maintainer paired and connected
+  Bluetooth earbuds (2026-12-13); the sound on them was not reported.
 - 1024x600 HDMI with USB touch: EDID, `--display hdmi` and the touch axes.
 - The presenter's CPU at 60 fps on a Pi 4 with the default bilinear filter (`area-sharp` is sharper, at about 4x the cost).
 - The controller bridge getting every `RX3_*` setting (RMX off, `RX3_CONTROLLER`).
@@ -168,6 +174,8 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 - Sticks: attached at start-up and on hot-plug (one with an EFI partition too), old `cow-*` folders removed, Save logs.
 - The new RMX row (in the emulator first): the cells draw and answer to touch, the two stacked pairs are easy to hit.
 - The effects panel: the values of every BEAT FX (reverb and pitch show %), and taps on the name, CH and QUANTIZE.
+- *Save cues to USB* (`RX3_USB_WRITE=1`): tested with stand-in mount commands only. Try with a spare stick: cues, EJECT,
+  then open the stick in the library software.
 - SETTINGS: RESTART and Turn off; and EJECT with a real stick.
 - The crossfader sound in THRU and on curve 2, and the level meters next to the library software on the real audio path.
 - `install-rx3.sh` with the fork's `--fit` and `--filter` options.

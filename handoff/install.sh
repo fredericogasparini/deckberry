@@ -69,6 +69,8 @@ pkg_for(){ case "$1" in
   uhubctl) echo uhubctl;;
   gpioset) echo gpiod;;
   7z) echo p7zip-full;;
+  bluetoothctl) echo bluez;;
+  bluealsa) echo bluez-alsa-utils;;
   *) echo "$1";;
 esac; }
 # sbin is not on a normal user's PATH, so look there too before declaring something missing.
@@ -78,6 +80,8 @@ need(){ have "$1" && ok "$1" || { bad "$1 not installed (apt package: $(pkg_for 
 optional(){ have "$1" && ok "$1" || { warn "$1 missing - $2 (apt package: $(pkg_for "$1"))"; MISSING="$MISSING $(pkg_for "$1")"; }; }
 
 for p in fuse-overlayfs rsync gcc arm-linux-gnueabi-gcc python3; do need $p; done
+optional bluetoothctl "no Bluetooth speaker (SETTINGS)"
+optional bluealsa "no sound on a Bluetooth speaker"
 optional uhubctl "only used to power-cycle a stuck controller on boards without USB_VBUS_EN"
 optional gpioset "used to cut USB power when a bus-powered controller comes up dead at boot (Pi 5)"
 if pkg-config --exists freetype2 2>/dev/null || [ -e /usr/include/freetype2/ft2build.h ]; then
@@ -152,7 +156,7 @@ if [ "${1:-}" = clean ]; then
   stray_dirs | sed 's/^/  stray directory from an old script: /' 
   printf "Continue? [y/N] "; read -r a; [ "$a" = y ] || [ "$a" = Y ] || { echo "aborted"; exit 1; }
   sudo systemctl disable --now rx3 2>/dev/null
-  sudo systemctl stop rx3-priv rx3-pointer rx3-bridge rx3-present 'rx3-overlay-*' 'rx3-hotkeys-*' 2>/dev/null
+  sudo systemctl stop rx3-priv rx3-pointer rx3-bridge rx3-bt rx3-present 'rx3-overlay-*' 'rx3-hotkeys-*' 2>/dev/null
   sudo rm -f /etc/systemd/system/rx3.service /etc/udev/rules.d/97-rx3-input.rules /etc/udev/rules.d/98-rx3-flx4.rules /etc/udev/rules.d/98-rx3-controller.rules /etc/udev/rules.d/99-rx3-usb.rules
   sudo rm -f /etc/tmpfiles.d/rx3.conf /etc/systemd/journald.conf.d/rx3.conf; sudo systemctl restart systemd-journald
   sudo systemctl daemon-reload; sudo udevadm control --reload
@@ -236,7 +240,8 @@ if [ "${1:-}" = deps ]; then
   sudo apt update
   sudo apt install -y fuse-overlayfs uhubctl exfatprogs alsa-utils python3-pil python3-cryptography \
                       gcc build-essential gcc-arm-linux-gnueabi rsync p7zip-full \
-                      libfreetype6-dev libdrm-dev pkg-config fonts-liberation fonts-dejavu-core gpiod || exit 1
+                      libfreetype6-dev libdrm-dev pkg-config fonts-liberation fonts-dejavu-core gpiod \
+                      bluez bluez-alsa-utils || exit 1
   echo "Done. Now run: ./install.sh doctor"
   exit 0
 fi
