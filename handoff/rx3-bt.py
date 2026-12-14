@@ -38,7 +38,7 @@ PIPE = 16384            # of the FIFO and of the player's stdin: about 45 ms eac
 # then). If that is heard on the Pi, resample instead.
 LAG = 12288
 RETRY = float(os.environ.get('RX3_BT_RETRY', '20'))     # seconds between tries to reach the remembered speaker
-SCAN_S = 12
+SCAN_S = 30
 INFO_S = 5              # how often BlueZ is asked about the speaker while the window is closed: each time is a new process
 NO_SOUND = 'No sound: is BlueALSA running?'
 

@@ -59,12 +59,12 @@ PAD FX2. The original plan:
 
 | Item | Why | Effort |
 |---|---|---|
-| Recording | Works in the emulator (SETTINGS, 2026-12-14), not yet tried on a Pi: the player's own recorder, to the stick. Left: a button on the controller | S |
-| **Bluetooth screen** | The speaker is written (SETTINGS, 2026-12-13), not yet tried with a real one. Left: a controller over Bluetooth MIDI (to find out: its delay) | M |
+| Recording | Works on the Pi 4 (SETTINGS, 2026-12-14): the player's own recorder, to the stick. A button on the controller was **dropped** | S |
+| **Bluetooth screen** | A sound bar worked on the Pi 4 (SETTINGS, 2026-12-14); a long set is not tried. A controller over Bluetooth MIDI was **dropped** | M |
 | ~~MIC / AUX~~ | **Dropped** | — |
 | ~~Sticks in the newer library format~~ | **Not applicable**: this firmware does not read the newer library format; export the stick in the classic format (`export.pdb`) | — |
 | ~~Player network link / library software link~~ | **Dropped** | — |
-| Sampler / pad FX | The player has no sampler pads; an engine-side sampler would be new work | L |
+| ~~Sampler / pad FX~~ | **Dropped** | — |
 
 ## Phase 5 — Platform (deferred from earlier planning)
 
@@ -131,7 +131,7 @@ measuring on it is the "Run it on a Pi 4" item above)
 
 ## Dropped by this fork's owner
 
-Ruled out on 2026-12-06; not planned for this fork.
+Ruled out on 2026-12-06, the last three on 2026-12-14; not planned for this fork.
 
 | Item | Note |
 |---|---|
@@ -146,3 +146,6 @@ Ruled out on 2026-12-06; not planned for this fork.
 | Player network link / library software link | Not needed |
 | SD card wear / read-only root | Not needed |
 | Wi-Fi power save | Not needed |
+| Record button on the controller | Recording is started from SETTINGS |
+| Controller over Bluetooth MIDI | Not needed |
+| Sampler on the pads | Not needed |

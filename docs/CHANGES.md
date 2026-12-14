@@ -3,6 +3,17 @@
 The base is mikayla-fox/Rx3-flx4-Pi4-7inch, `main` as of 2026-11-28 (the `handoff/` directory). Everything below came
 after that. Unless a change says otherwise, it has been tested only in the PC emulator, not on a Pi.
 
+## Bluetooth search: 30 s
+
+- A search lasts 30 s instead of 12: a sound bar answered without its name at first, and only named devices are listed,
+  so it did not show up (Pi 4, 2026-12-14).
+
+## PC view of a headless Pi: the whole interface
+
+- `pc/pi-view.sh` showed only the firmware's picture. It now runs the Pi's installed presenter and a second touch bridge
+  on a virtual panel (`pc/pcfake.c`, built in the Pi's `/tmp`) and shows that: side column, SETTINGS and the rest, with
+  touch. Tried on a Pi 4 without a display (2026-12-14).
+
 ## RMX: the AUTO tempo no longer drops in a build-up
 
 With many elements at once the tempo heard fell to 3/4 of the real one or rose to 4/3 (127 read as 95, then 170, in a recorded

@@ -195,9 +195,9 @@ which USB stick to use, and `--no-sound`. The controller works when it is plugge
 its master outputs, headphones on its phones jack (it may click under emulation). `pc/test-layout.c` checks the touch layout
 maths. `pc/flx4-meter-sweep.py` finds the CC values that light the controller's level meter LEDs.
 
-A Pi without a display yet: `sh pc/pi-view.sh admin@pi.local` shows its firmware screen in the same window on the PC
-(over passwordless SSH, about 5 frames a second), and a click there is a touch on the Pi. The touch buttons are not
-drawn in it, but tapping where they sit works (the top bar: SOURCE at the top, right of the middle).
+A Pi without a display yet: `sh pc/pi-view.sh admin@pi.local` shows its screen, buttons included, in the same window
+on the PC (over passwordless SSH, a few frames a second), and a click there is a touch on the Pi. It draws a 1024x600
+panel; give another size as the second argument (`800x480`).
 
 ## Firmware is not included
 

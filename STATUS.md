@@ -165,10 +165,14 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 ## Still to check on a Pi
 
 - Master recording (SETTINGS): in the emulator the maintainer recorded and stopped (2026-12-14): a valid 7 min 41 s WAV
-  with sound all through. **Not on a Pi yet.** To check: that it sounds right, the counter's new place on the deck and browse screens, a second
-  recording, recording to USB2, and on a Pi a long one (dropouts), EJECT, RESTART and a power cut while recording, and a stick
+  with sound all through. It also worked on the Pi 4 (maintainer, 2026-12-14). To check: that it sounds right, the counter's new place on the deck and browse screens, a second
+  recording, recording to USB2, and on a Pi a long one (dropouts) and a power cut while recording (EJECT and RESTART during one worked, maintainer), and a stick
   plugged into USB2 meanwhile. The fixes of the code review (docs/CHANGES.md) are covered by the PC tests only.
-- The Bluetooth speaker (SETTINGS): **no real speaker was tried yet**; on the PC there is `pc/test-bt.py` with a
+- Updated on the Pi 4 on 2026-12-14 (`install-rx3.sh --update` from a new checkout, commit 03bd07b), without a display:
+  the player and the Bluetooth helper start, and SETTINGS opens and shows temperature, CPU and RAM (seen with
+  `pc/pi-view.sh`). The maintainer then connected a Bluetooth sound bar from the window and it worked (the master on it).
+  Master recording worked too (maintainer). Delay and dropouts over a long set are not reported yet.
+- The Bluetooth speaker (SETTINGS): a sound bar worked on the Pi (above), the rest of this list is open; on the PC there is `pc/test-bt.py` with a
   stand-in `bluetoothctl`, the window drawn at 1024x600 and its touch test. On the Pi: `./install.sh deps` brings
   BlueALSA, search and pair, hear the master, headphones still on the controller, the delay, clicks and dropouts with
   both decks playing (and with Wi-Fi on), switching the speaker off and on, reconnecting after a reboot, DISCONNECT, and
