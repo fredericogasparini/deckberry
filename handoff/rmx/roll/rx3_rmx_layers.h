@@ -55,6 +55,7 @@ struct rmxy {
     unsigned int gbeat, prev_rem, synced, last_frames, grid_stale;   /* grid_stale: the caller's tempo moved and the grid lags: run free */                                  /* OVERDUB on the music's grid: the beat of the bar (0..3) and the last block's grid_rem */
     unsigned int grid_unit, grid_rem;                              /* the beat grid of the music: one BEAT in frames (0 = none) and the frames since the last beat at the start of the block */
     unsigned int dbg_seq, dbg_beat, dbg_rem, dbg_q, dbg_wait;      /* the last roll's start, for the log: counter, beat, frames after the beat, step, wait */
+    unsigned int edge, edge_bar;                                   /* where in the loop the last block stopped playing hits, and the bar it was of (0 = not known) */
     unsigned int hits, bar, phase, recording, dropped, fresh;   /* fresh: 1 + index of the hit written in this block */
     /* the command ring: producer = any thread (one at a time under the caller's lock), consumer = audio */
     volatile unsigned int head, tail;
@@ -71,6 +72,7 @@ static inline void rmxy_reset(struct rmxy *y)
     y->hits = 0; y->bar = 0; y->phase = 0; y->recording = 0; y->dropped = 0; y->fresh = 0;
     y->level = 1.0f; y->level_target = 1.0f; y->pitch = 1.0f; y->rate = 1.0f; y->phase_frac = 0.0f;
     y->roll_on = 0; y->roll_sound = 0; y->roll_interval = 0; y->roll_next = 0; y->grid_unit = 0; y->grid_rem = 0;
+    y->edge = 0; y->edge_bar = 0;
     y->quant = 0; y->gbeat = 0; y->prev_rem = 0; y->synced = 0; y->last_frames = 0; y->grid_stale = 0;
     y->dbg_seq = 0; y->dbg_beat = 0; y->dbg_rem = 0; y->dbg_q = 0; y->dbg_wait = 0;
     __atomic_store_n(&y->head, 0u, __ATOMIC_SEQ_CST);
@@ -392,15 +394,31 @@ static inline void rmxy_process(struct rmxy *y, const struct rmxy_sound sounds[R
     float advf = (float)frames * rate + y->phase_frac;
     unsigned int adv = (unsigned int)advf;
     /* The layers: the hits that fall inside this block start a voice at their offset. */
+    /* The grid moves by a few frames between two blocks. The block plays from where the last one stopped, not from the new
+       position, or a hit in between would be lost (moved ahead) or heard twice (moved back). A real jump starts afresh. */
+    unsigned int from = y->phase, span = adv;
+    int lead = 0;                                            /* frames from `from` to the loop's position */
+    if (y->bar && y->edge_bar == y->bar) {
+        lead = (int)y->phase - (int)y->edge;
+        if (lead > (int)(y->bar / 2u)) lead -= (int)y->bar;
+        else if (lead < -(int)(y->bar / 2u)) lead += (int)y->bar;
+        int near = (int)(y->bar / RMXY_GRID / 2u);
+        if (lead > near || lead < -near) lead = 0;
+        else { from = y->edge; span = (int)adv + lead > 0 ? (unsigned int)((int)adv + lead) : 0u; }
+    }
+    if (y->bar) { y->edge = from + span; while (y->edge >= y->bar) y->edge -= y->bar; }
+    y->edge_bar = y->bar;
     if (y->bar && y->hits) {
         for (unsigned int i = 0; i < y->hits; i++) {
             if ((muted >> y->hit_sound[i]) & 1u) continue;
-            unsigned int d = y->hit_at[i] >= y->phase ? y->hit_at[i] - y->phase : y->hit_at[i] + y->bar - y->phase;
-            if (d < adv) {
+            unsigned int d = y->hit_at[i] >= from ? y->hit_at[i] - from : y->hit_at[i] + y->bar - from;
+            if (d < span) {
                 if (y->hit_skip[i]) { y->hit_skip[i] = 0u; continue; }   /* just heard live */
                 if (y->roll_on && y->hit_sound[i] == y->roll_sound) continue;   /* the roll held now plays this sound itself */
+                d = (int)d > lead ? (unsigned int)((int)d - lead) : 0u;      /* passed over by the grid: now */
                 unsigned int offset = rate == 1.0f ? d : (unsigned int)((float)d / rate);
-                if (offset < frames) rmxy_start_voice(y, y->hit_sound[i], offset);
+                if (offset >= frames) offset = frames - 1u;
+                if (frames) rmxy_start_voice(y, y->hit_sound[i], offset);
             }
         }
     }

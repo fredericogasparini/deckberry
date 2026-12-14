@@ -107,6 +107,7 @@ gcc -O2 -Wall -Wno-unused-function -o /tmp/test-settings pc/test-settings.c && /
 python3 pc/test-touch-settings.py                # the touch bridge on the SETTINGS list
 python3 pc/test-bridge.py                        # the controller bridge: MIDI in, player keys out
 python3 pc/test-bt.py                            # the Bluetooth helper, with a stand-in bluetoothctl
+gcc -O2 -Wall -o /tmp/test-tempo pc/test-tempo.c -lm && /tmp/test-tempo   # the RMX's AUTO tempo, build-ups included
 bash pc/test-usb-attach.sh                       # how a stick is mounted, RX3_USB_WRITE off and on
 gcc -O2 -Wall -o /tmp/test-shim pc/test-shim.c && /tmp/test-shim   # handoff/shim-logic.h
 docker run --rm -v "$PWD:/w:ro" -w /w rx3-pc sh -c 'arm-linux-gnueabi-gcc -O2 -w -static -ffunction-sections -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all -o /tmp/t pc/test-rmx.c && qemu-arm /tmp/t'   # the RMX row

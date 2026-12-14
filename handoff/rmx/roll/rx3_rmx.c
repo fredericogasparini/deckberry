@@ -4,7 +4,8 @@
  * Four built-in sounds (KICK SNARE CLAP HI HAT), a roll that repeats the selected sound at a note value of the music's
  * tempo, OVERDUB (a one-bar loop the sounds are written into, rx3_rmx_layers.h), HOLD, a pitch (KEY) and a second page
  * for the tempo (TAP, AUTO, by hand) and QUANTIZE. Everything is mixed into the master bus before the master BEAT FX,
- * so the effect hears it. The tempo comes from the music itself (rx3_rmx_onset.h), helped by the MASTER deck's BPM.
+ * so the effect hears it. The tempo is the MASTER deck's BPM; without one it comes from the music (rx3_rmx_onset.h),
+ * which also gives the place of the beats.
  *
  * It is played from
  *   - the touch screen: the BEAT FX tab is RMX (core/rx3_screen.c); one row: KEY, OVERDUB over HOLD, the four sounds
@@ -197,7 +198,6 @@ static int rmx_master_deck(void)
 static unsigned int rmx_deck_tempo(void)
 {
     unsigned int deck_bpm100 = 0u;
-    rmxt_hint2(&rmx_tempo_state, 0u);
     if (!rmx_set.deck_tempo || !rmx_bpm) return 0u;
     int master = rmx_master_deck();
     if (master >= 0) {
@@ -227,19 +227,28 @@ static unsigned int rmx_tempo(unsigned int *from_player)
     return rmx_set.fallback_bpm * 100u;
 }
 
-/* The tempo the window shows, x 100: the one chosen by hand, else the grid's, else the one heard, else the deck's, else the
+/* The tempo the window shows, x 100: the one chosen by hand, else the grid's, else the deck's, else the last one heard, else the
    configured one. Reads published values only (any thread). */
 static unsigned int rmx_shown_bpm100(void)
 {
     unsigned int v = __atomic_load_n(&rmx_manual_bpm100, __ATOMIC_SEQ_CST);
     if (v) return v;
-    v = rmx_tempo_state.pub_grid_bpm100;                 /* the grid's tempo: the MASTER deck's exact number once the audio agrees */
+    v = rmx_tempo_state.pub_grid_bpm100;                 /* the grid's tempo: the MASTER deck's when it has one */
     if (v >= RMX_BPM_MIN && v <= RMX_BPM_MAX) return v;
-    if (rmx_tempo_state.pub_locked && rmx_tempo_state.pub_bpm100 >= RMX_BPM_MIN && rmx_tempo_state.pub_bpm100 <= RMX_BPM_MAX)
-        return rmx_tempo_state.pub_bpm100;
     v = rmx_tempo_state.hint_bpm100;
     if (v >= RMX_BPM_MIN && v <= RMX_BPM_MAX) return rmxt_fold(v);
+    v = rmx_tempo_state.pub_bpm100;                      /* held when the lock is gone */
+    if (v >= RMX_BPM_MIN && v <= RMX_BPM_MAX) return rmxt_fold(v);
     return rmx_set.fallback_bpm * 100u;
+}
+
+/* The tempo blinks, as on the original hardware, while it cannot be measured: AUTO, no tempo from the deck, and the music
+   gives none now. 1 in the half second in which it is not drawn. */
+static unsigned int rmx_tempo_hidden(void)
+{
+    if (__atomic_load_n(&rmx_manual_bpm100, __ATOMIC_SEQ_CST) || !rmx_set.tempo_auto || rmx_tempo_state.hint_bpm100) return 0u;
+    if (rmx_tempo_state.pub_locked && !rmx_tempo_state.pub_weak) return 0u;
+    return (unsigned int)(RMX_CLOCK_US() >> 19) & 1u;
 }
 
 /* The level of the sounds and of the roll is the AUX knob over its whole travel, and the AUX selector is
@@ -895,14 +904,16 @@ static void rmx_panel_activate(unsigned int active)
 static int rmx_panel_needs_refresh(void)
 {
     rmx_repeat_tick();
-    static unsigned int seen_a = 0xffffffffu, seen_b = 0xffffffffu;
+    static unsigned int seen_a = 0xffffffffu, seen_b = 0xffffffffu, seen_hidden;
+    unsigned int hidden = rmx_tempo_hidden();
     unsigned int a = __atomic_load_n(&rmx_pub_gen, __ATOMIC_SEQ_CST);
     unsigned int b = __atomic_load_n(&rmx_pub_layers, __ATOMIC_SEQ_CST) |
         __atomic_load_n(&rmx_gain_milli, __ATOMIC_SEQ_CST) << 4u;
     /* the tempo shown (to a tenth), the page and QUANTIZE: the BPM button and the second page follow them */
     b ^= (rmx_shown_bpm100() / 10u) << 14u ^ __atomic_load_n(&rmx_page, __ATOMIC_SEQ_CST) << 30u ^
          __atomic_load_n(&rmx_quant, __ATOMIC_SEQ_CST) << 27u;
-    int changed = seen_a != a || seen_b != b;
+    int changed = seen_a != a || seen_b != b || seen_hidden != hidden;
+    seen_hidden = hidden;
     seen_a = a;
     seen_b = b;
     return changed;
@@ -986,7 +997,7 @@ static void rmx_paint_bpm(const struct rx3_pad_brush *b, int x1, int x2, int sec
     rmx_face(b, x1, RMX_TOP, x2, RMX_BOTTOM, 0);
     if (second) b->text(x1, x2, (RMX_TOP + RMX_BOTTOM) / 2, "< RMX", 0u);
     else {
-        b->text(x1, x2, RMX_TOP + 20, rmx_bpm_word(text, rmx_shown_bpm100(), 0), 0u);
+        if (!rmx_tempo_hidden()) b->text(x1, x2, RMX_TOP + 20, rmx_bpm_word(text, rmx_shown_bpm100(), 0), 0u);
         b->text(x1, x2, RMX_BOTTOM - 18, "BPM >", 0u);
     }
 }
@@ -1012,7 +1023,8 @@ static void rmx_paint_page2(unsigned int widget, int x1, int x2, const struct rx
         for (unsigned int k = 0; k < RMX_SEL_CELLS; k++) {
             int e = x1 + (int)rmx_sel_end[k] - 1;
             if (e > x2) e = x2;
-            rmx_segment(b, a, e, 0, k == RMX_SEL_TEMPO ? rmx_bpm_word(text, rmx_shown_bpm100(), 1) : rmx_sel_name[k]);
+            if (k == RMX_SEL_TEMPO && rmx_tempo_hidden()) rmx_face(b, a, RMX_TOP, e, RMX_BOTTOM, 0);
+            else rmx_segment(b, a, e, 0, k == RMX_SEL_TEMPO ? rmx_bpm_word(text, rmx_shown_bpm100(), 1) : rmx_sel_name[k]);
             a = e;
         }
         break;
@@ -1122,7 +1134,7 @@ static unsigned int rmx_grid_now(unsigned int *bpm100)
     if (rmx_set.tempo_rmx) { *bpm100 = rmx_tempo_state.pub_grid_bpm100; return *bpm100 ? beat : 0u; }
     if (!rmx_tempo_state.pub_locked) return 0u;
     unsigned int source = RMXT_NONE, v = rmxt_pick(&rmx_tempo_state, rmx_tempo_state.hint_bpm100, &source);
-    if (source != RMXT_AUTO) return 0u;
+    if (source == RMXT_DECK && !rmxt_agrees(rmxt_fold(rmx_tempo_state.pub_bpm100), v)) return 0u;   /* its beats are of another tempo */
     *bpm100 = v;
     return beat;
 }
@@ -1137,7 +1149,7 @@ static void rmx_master(struct rx3_stereo *output, unsigned int frames)
     if (rmx_set.tempo_auto) {   /* before the roll: it hears the music, not the loop */
         if (rmx_set.tempo_rmx) {
             rmxn_force(&rmx_onset_state, __atomic_load_n(&rmx_manual_bpm100, __ATOMIC_SEQ_CST));
-            rmxn_assist(&rmx_onset_state, rmx_tempo_state.hint_bpm100, rmx_tempo_state.hint2_bpm100);
+            rmxn_assist(&rmx_onset_state, rmx_tempo_state.hint_bpm100);
             rmxn_process(&rmx_onset_state, &rmx_tempo_state, (const float *)output, frames);
         }
         else rmxt_process(&rmx_tempo_state, (const float *)output, frames);
@@ -1148,11 +1160,11 @@ static void rmx_master(struct rx3_stereo *output, unsigned int frames)
        a held roll puts the strikes on its beat (the interval was taken once, at the touch). The octave of the touch is kept. */
     unsigned int manual_bpm100 = __atomic_load_n(&rmx_manual_bpm100, __ATOMIC_SEQ_CST);
     rmx_y.quant = __atomic_load_n(&rmx_quant, __ATOMIC_SEQ_CST);
-    /* The tempo AUTO gives now, without the grid too (the tempo heard, else the MASTER deck's number): for the switch back
+    /* The tempo AUTO gives now, without the grid too (the MASTER deck's number, else the tempo heard): for the switch back
        from a tempo by hand. Published values only. */
     unsigned int auto_bpm100 = grid_beat ? grid_bpm100 :
-        rmx_tempo_state.pub_locked && rmx_tempo_state.pub_bpm100 >= 4000u ? rmxt_fold(rmx_tempo_state.pub_bpm100) :
-        rmx_tempo_state.hint_bpm100 >= 4000u ? rmxt_fold(rmx_tempo_state.hint_bpm100) : 0u;
+        rmx_tempo_state.hint_bpm100 >= 4000u ? rmxt_fold(rmx_tempo_state.hint_bpm100) :
+        rmx_tempo_state.pub_bpm100 >= 4000u ? rmxt_fold(rmx_tempo_state.pub_bpm100) : 0u;
     if ((grid_beat || manual_bpm100 || (manual_bpm100 != rmx_last_manual && auto_bpm100)) && rmx_y.roll_on) {
         unsigned int length = __atomic_load_n(&rmx_pub_length, __ATOMIC_SEQ_CST);
         if (length < RMXR_LENGTHS) {

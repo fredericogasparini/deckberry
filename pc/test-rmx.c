@@ -59,6 +59,20 @@ int main(int argc,char **argv){
     tap(RMX_W_XPAD,700,0);assert(rmx_manual_bpm100==12100u);    /* + */
     tap(RMX_W_XPAD,250,0);assert(rmx_manual_bpm100==12000u);    /* - */
     tap(RMX_W_KEY,100,0);assert(!rmx_manual_bpm100);            /* AUTO */
+    /* AUTO, no deck tempo, no music: the number blinks; with the deck's tempo it is steady, and it is the deck's */
+    rmx_set.tempo_auto=1;rmx_set.fallback_bpm=120;
+    int seen=0,gone=0;
+    for(int i=0;i<3000;i++){if(rmx_tempo_hidden())gone++;else seen++;}
+    assert(seen>500&&gone>500);
+    while(!rmx_tempo_hidden()){}
+    paint();assert(!strstr(words,"120.0"));
+    while(rmx_tempo_hidden()){}
+    paint();assert(strstr(words,"120.0"));
+    rmx_tempo_state.pub_bpm100=9500;rmx_tempo_state.pub_locked=1;       /* heard at 3/4 of it */
+    rmxt_hint(&rmx_tempo_state,12700);
+    for(int i=0;i<3000;i++)assert(!rmx_tempo_hidden());
+    paint();assert(strstr(words,"127.0"));
+    rmxt_hint(&rmx_tempo_state,0);paint();assert(strstr(words,"95.0"));
     unsigned int q=rmx_quant;tap(RMX_W_SOUNDS,500,0);assert(rmx_quant!=q);
     if(out)fprintf(out,"page\n");
     paint();assert(strstr(words,"AUTO|TAP|QUANTIZE|< RMX|/2|-|")&&strstr(words,"+|x2|"));

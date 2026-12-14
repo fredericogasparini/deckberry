@@ -24,8 +24,8 @@
  *     tempo follows a slow change softly; a candidate that stays elsewhere for
  *     five sweeps means a new track, and the lock restarts;
  *   - about 1.5 s of silence forgets everything, so the next track starts clean;
- *   - while it is not locked the caller falls back to the player's BPM, then to
- *     the TAP tempo, then to its fixed tempo (rmxt_pick).
+ *   - the player's BPM, when there is one, goes before all this; without it the
+ *     last tempo heard is held, then TAP, then the fixed tempo (rmxt_pick).
  * Delay: the tempo needs about 3 s of music to lock; the phase has the onset
  * curve's half-hop (3 ms) of error plus the tracker's own smoothing.
  */
@@ -73,12 +73,12 @@ struct rmxt_state {
     /* published, read from any thread */
     volatile unsigned int pub_bpm100, pub_conf100, pub_locked, pub_since, pub_period_frames;
     volatile unsigned int pub_grid_bpm100;   /* the tempo of the beat grid in pub_since / pub_period_frames, x 100 and exact when a deck gave it; 0 = no grid (filled by rx3_rmx_onset.h) */
+    volatile unsigned int pub_weak;     /* 1 = locked, but nothing usable was heard for a second (filled by rx3_rmx_onset.h) */
     /* written from the control thread */
     volatile unsigned int hint_bpm100;  /* the player's tempo, 0 = none */
-    volatile unsigned int hint2_bpm100; /* the tempo of the other deck, 0 = none */
     volatile unsigned int tap_bpm100;   /* the TAP tempo, 0 = none */
     unsigned int taps, tap_ms[5];
-    unsigned int last_pick;             /* control thread: the last answer of rmxt_pick */
+    unsigned int last_pick;             /* the last answer of rmxt_pick: its octave is kept */
 };
 
 static inline void rmxt_reset(struct rmxt_state *s, unsigned int rate)
@@ -101,7 +101,6 @@ static inline void rmxt_forget(struct rmxt_state *s)
 }
 
 static inline void rmxt_hint(struct rmxt_state *s, unsigned int bpm100) { s->hint_bpm100 = bpm100; }
-static inline void rmxt_hint2(struct rmxt_state *s, unsigned int bpm100) { s->hint2_bpm100 = bpm100; }
 
 /* A tap of the TAP key; `now_ms` any monotonic millisecond clock. Four steady taps give a tempo. */
 static inline void rmxt_tap(struct rmxt_state *s, unsigned int now_ms)
@@ -315,53 +314,36 @@ static inline unsigned int rmxt_fold(unsigned int bpm100)
     return bpm100;
 }
 
-/* The player's tempo (half, as it is or double) when it is within 3 % of the tempo heard, else 0; *gap is how
-   far it is, x 10000. The audio estimate is good to a fraction of a percent, which is enough to tell the song
-   and the octave but makes a roll or a loop drift off the beat after a few rounds; the player's number is exact. */
-static inline unsigned int rmxt_snap(unsigned int heard, unsigned int deck_bpm100, unsigned int *gap)
+/* The same, but the octave of the last answer (`last`, 0 = none) is kept up to 1.5 % past an edge of the window, so a
+   pitch fader moved around 90 or 180 BPM does not make the tempo jump between octaves. */
+static inline unsigned int rmxt_fold_near(unsigned int bpm100, unsigned int last)
 {
-    unsigned int best = 0u;
-    if (deck_bpm100 < 4000u || deck_bpm100 > 30000u || !heard) return 0u;
-    unsigned int c[3] = {deck_bpm100 >> 1, deck_bpm100, deck_bpm100 << 1};
-    for (unsigned int k = 0; k < 3u; k++) {
-        unsigned int d = c[k] > heard ? c[k] - heard : heard - c[k];
-        unsigned int g = d * 10000u / heard;
-        if (g < 300u && g < *gap) { *gap = g; best = c[k]; }
-    }
-    return best;
+    unsigned int c = rmxt_fold(bpm100), o = c < 13500u ? c << 1 : c >> 1;
+    unsigned int dc = c > last ? c - last : last - c, d = o > last ? o - last : last - o;
+    return last && o >= 8865u && o <= 18270u && d < dc ? o : c;
+}
+
+/* Is the tempo heard within 3 % of `bpm100`? Both in the 90..180 window. */
+static inline int rmxt_agrees(unsigned int heard, unsigned int bpm100)
+{
+    unsigned int d = heard > bpm100 ? heard - bpm100 : bpm100 - heard;
+    return d * 100u < bpm100 * 3u;
 }
 
 /* Which tempo to use now, x 100, and where it came from; 0 and RMXT_NONE when nothing is known (the
    caller then uses its fixed tempo). `deck_bpm100` is the player's, 0 if none.
-   - the audio wins as soon as it is locked, whatever the player says (a player's half-time analysis,
-     63 for a 126 track, is overruled);
-   - the number is the player's whenever a deck (this one or the other, the nearest) is within 3 % of the
-     tempo heard: the audio chooses the song and the octave, the player gives the exact figure;
-   - else the player's tempo, taken in the 90..180 window by halving/doubling it;
-   - the octave is steady: while the last answer is within 6 % of the player's tempo, half or double,
-     that octave is kept, so a tempo near a window edge does not jump between octaves;
-   - else TAP, else nothing.
-   Called from the control thread (it keeps `last_pick`). */
+   - the player's tempo whenever it gives one, in the 90..180 window: it is exact, and music with many elements (a
+     build-up) can make the audio be heard at 3/4 or 4/3 of its tempo;
+   - else the tempo heard, also after the lock is gone: the last one measured is held, as the original hardware does;
+   - else TAP, else nothing. */
 static inline unsigned int rmxt_pick(struct rmxt_state *s, unsigned int deck_bpm100, unsigned int *source)
 {
     unsigned int out = 0u;
     *source = RMXT_NONE;
-    if (s->pub_locked && s->pub_bpm100 >= 4000u && s->pub_bpm100 <= 30000u) {
+    if (deck_bpm100 >= 4000u && deck_bpm100 <= 30000u) {
+        out = rmxt_fold_near(deck_bpm100, s->last_pick); *source = RMXT_DECK;
+    } else if (s->pub_bpm100 >= 4000u && s->pub_bpm100 <= 30000u) {
         out = rmxt_fold(s->pub_bpm100); *source = RMXT_AUTO;
-        unsigned int gap = 300u, exact = rmxt_snap(out, deck_bpm100, &gap);       /* the nearest deck wins */
-        unsigned int other = rmxt_snap(out, s->hint2_bpm100, &gap);
-        if (other) exact = other;
-        if (exact) out = exact;
-    } else if (deck_bpm100 >= 4000u && deck_bpm100 <= 30000u) {
-        out = rmxt_fold(deck_bpm100); *source = RMXT_DECK;
-        unsigned int last = s->last_pick;
-        if (last) {
-            unsigned int c[3] = {deck_bpm100 >> 1, deck_bpm100, deck_bpm100 << 1};
-            for (unsigned int k = 0; k < 3u; k++) {
-                unsigned int d = c[k] > last ? c[k] - last : last - c[k];
-                if (d * 100u < last * 6u && c[k] >= 4000u && c[k] <= 30000u) { out = c[k]; break; }
-            }
-        }
     } else if (s->tap_bpm100 >= 4000u && s->tap_bpm100 <= 30000u) {
         out = s->tap_bpm100; *source = RMXT_TAP;
     }

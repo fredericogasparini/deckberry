@@ -3,6 +3,29 @@
 The base is mikayla-fox/Rx3-flx4-Pi4-7inch, `main` as of 2026-11-28 (the `handoff/` directory). Everything below came
 after that. Unless a change says otherwise, it has been tested only in the PC emulator, not on a Pi.
 
+## RMX: the AUTO tempo no longer drops in a build-up
+
+With many elements at once the tempo heard fell to 3/4 of the real one or rose to 4/3 (127 read as 95, then 170, in a recorded
+set), and it won over the BPM the player already knew.
+
+- With a BPM on the MASTER deck, that is the tempo: for the number, the roll, OVERDUB and the beat grid. The music only
+  gives the place of the beats.
+- Without one it is measured from the music, better: each attack is compared with the 12 before it instead of 7, and only
+  tempos from 90 to 180 are looked for. On that recording, at eleven speeds from 95 to 165 BPM, it makes no mistake after the
+  first seconds (at its own speed it was wrong 29 % of the time). When it cannot be measured, the last tempo stays and blinks, as the original
+  hardware's manual describes.
+- `pc/test-tempo.c` is new: made-up grooves, build-ups and changes of song.
+
+## RMX: rolls and OVERDUB keep steadier time
+
+With QUANTIZE on, the strikes follow a beat grid heard in the music, also with a tempo set by hand. An off-beat sound in a busy
+part moved that grid by a quarter of a beat and the strikes went after it: a snare early or late, on the Pi as in the emulator.
+
+- The grid now earns trust as attacks agree with it, and moves to another phase only after about 4 s of better evidence.
+  On a recorded set, roll strikes more than 10 ms off went from 224 to 36 of 1930. After a jump to another place of the same
+  track, the beat is found again in about 4 s (it was 1 s); turning QUANTIZE off makes the strikes follow the hand only.
+- OVERDUB: a hit is neither lost nor played twice when the grid moves by a few frames between two blocks.
+
 ## Code review of the latest features
 
 Four review passes over the SETTINGS, Bluetooth, USB and recording code. Fixed:

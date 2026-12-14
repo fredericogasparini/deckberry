@@ -82,6 +82,9 @@ powered by a 5 V 3 A USB-C phone charger. No panel yet: the screen was watched a
 **RMX** (`handoff/rmx/`)
 - In the emulator, with the build before the clean-up: the RMX tab and row, the rolls and sounds on the master, KEY
   by dragging (and a tap back to 0), the 65 px X-PAD, the MIC LEVEL knob as its level.
+- AUTO tempo from the MASTER deck (2026-12-14): PC tests only (`pc/test-tempo.c`, `pc/test-rmx.c`) and a recording
+  from the emulator. **Not tried in the player yet**: a build-up with the RMX on, a mix from one deck to the other, and a
+  track without a BPM (the number blinks). The steadier beat grid (rolls and OVERDUB) too: measured on that recording, not heard.
 - The cleaned-up library in the repository: loads in the emulator (sounds, artwork, AUX on PORTABLE, the RMX tab),
   with the audio thread well inside its budget under qemu. The row as it is now (OD, the second page's QUANTIZE on/off,
   + / - repeating while held, `>`) was tried there too.

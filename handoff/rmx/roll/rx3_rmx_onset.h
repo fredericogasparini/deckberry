@@ -10,7 +10,7 @@
  *   - the mono signal (L+R)/2 goes through three bands (kick, body and snare, hats), is rectified and
  *     followed by peak followers; a rise of a band over its own level is a candidate attack, confirmed after
  *     a short window; the time of the attack is the time of the rise (the decision is late, the instant is not);
- *   - every new attack is paired with the 7 before it; each interval becomes a BPM and goes, with a +-7 ms
+ *   - every new attack is paired with the ones before it (7 there, 12 here: see RMXN_PAIRS); each interval becomes a BPM and goes, with a +-7 ms
  *     tolerance, into a HISTOGRAM of 40..199 BPM that slowly forgets; a candidate tempo is scored with the
  *     harmonic sum of the bins at c, 2c/3 (c >= 60) and c/2 (c >= 80), each a sum of three bins;
  *   - a beat GRID is hooked to the attacks.
@@ -21,7 +21,7 @@
  *     the level before it times a weight per band (low 1, mid 0.35, high 0.2: a hat shows in two bands); a
  *     low-band rise counts only when it is at least half of the rise of the other two (a hat has a little
  *     low end too);
- *   - the tempo shown is the best harmonic score, moved up by octaves while the double has at least 0.6 of its
+ *   - the tempo shown is the best harmonic score in the 90..180 window, moved up by octaves while the double has at least 0.6 of its
  *     support, refined by the centroid of the histogram around it, and kept in 90..180 BPM by halving or
  *     doubling (1.5 % margin, so a tempo near an edge does not jump between octaves);
  *   - the lock needs enough weight in the histogram, a peak that stands clear of the rest and the same tempo
@@ -30,13 +30,14 @@
  *     silence forgets everything; the histogram's half-life is 3.5 s;
  *   - the grid: the attacks of the last ~3 beats (at least 1.6 s) vote, with the square of their strength less
  *     their age, for the phase of a beat; the best phase nudges the grid when it is near it and replaces it
- *     when another phase is 1.3 times stronger in two votes in a row (the kick coming back off the old grid
- *     after a break).
+ *     when another phase is 1.3 times stronger for longer than the grid has earned trust (2 votes at first, some
+ *     4 s once settled): the off-beat sounds of a busy part must not move it.
  * The result goes to the same published fields of struct rmxt_state that the other engine fills (pub_bpm100,
  * pub_locked, pub_conf100, pub_since, pub_period_frames), so rmxt_pick, the loop bar and the retime work
- * unchanged; the onset curve of rmxt_state stays empty. The player's BPM is not used by this engine (rmxt_pick
- * still falls back to it, then to TAP, while this engine is not locked).
+ * unchanged; the onset curve of rmxt_state stays empty. The player's BPM, when there is one, is the grid's and
+ * rmxt_pick's answer; this engine then gives only the phase of the beat.
  * Delay: about 2 to 5 s of music to lock; once locked the grid is within a few ms of the attacks.
+ * Another song with no silence between is followed in 5 to 10 s.
  */
 #ifndef RX3_RMX_ONSET_H
 #define RX3_RMX_ONSET_H
@@ -46,13 +47,18 @@
 #define RMXN_HOP 32u                    /* frames per detection step (the block of the DSP side) */
 #define RMXN_RING 32u                   /* attacks kept; a power of two */
 #define RMXN_RING_MASK (RMXN_RING - 1u)
-#define RMXN_PAIRS 7u                   /* a new attack is paired with the 7 before it */
+#define RMXN_PAIRS 12u                  /* a new attack is paired with the 12 before it. With 7 a busy build-up was heard at
+                                           3/4 or 4/3 of its tempo. Chosen by measuring: pc/test-tempo.c and a recorded set
+                                           at eleven speeds; from 11 down and from 15 up there are mistakes */
 #define RMXN_BPM_LO 40u
 #define RMXN_BPM_HI 199u
 #define RMXN_BINS (RMXN_BPM_HI - RMXN_BPM_LO + 1u)
 #define RMXN_MIN_MASS 1.5f              /* histogram weight needed before a tempo counts */
 #define RMXN_CONF_MIN 3.5f              /* best score over the mean score */
 #define RMXN_WEAK_EVALS 60u             /* evaluations (~0.2 s) without a usable histogram before a lock is let go */
+#define RMXN_DOUBT_EVALS 5u              /* the same, before the tempo shown starts to blink (1 s) */
+#define RMXN_TRUST 32u                  /* votes a settled grid can lose in a row before it moves to another phase (about 4 s) */
+#define RMXN_NUDGE 0.04f                /* how much of the distance to the attacks the grid takes per attack */
 #define RMXN_MIN_EVENTS 6u              /* attacks heard before the first lock */
 
 enum { RMXN_ST_IDLE = 0, RMXN_ST_CAND = 1, RMXN_ST_COOL = 2 };
@@ -84,8 +90,8 @@ struct rmxn_state {
     unsigned int have, agree, disagree, weak, locked;
     /* grid */
     float period, inv_period, since;
-    unsigned int beat_valid, off_votes;
-    unsigned int assist1, assist2;      /* the player's tempo x 100: the master deck and the other one, 0 = none (set by the caller) */
+    unsigned int beat_valid, trust;     /* trust: grows with every attack that agrees with the grid, falls with those that do not */
+    unsigned int assist, deck_last;     /* the MASTER deck's tempo x 100, 0 = none (set by the caller), and as the grid last used it */
     unsigned int grid_bpm100;           /* the tempo the grid's period was made from, 0 = none */
     float level;                        /* the loudness of the music lately (a slow peak follower): the thresholds follow it, so the volume does not matter */
     float level_decay;                  /* per step: half-life of about 4 s */
@@ -93,12 +99,9 @@ struct rmxn_state {
     unsigned int grid_steps, grid_count; /* the grid's period is checked every grid_steps steps (10 ms), not only at each tempo evaluation */
 };
 
-/* The player's tempo of the two decks (x 100, 0 = none): with it the grid needs only its phase from the audio, which
+/* The MASTER deck's tempo (x 100, 0 = none): with it the grid needs only its phase from the audio, which
    three attacks give, instead of a lock of the tempo. The caller's thread is the audio thread. */
-static inline void rmxn_assist(struct rmxn_state *s, unsigned int deck_bpm100, unsigned int other_bpm100)
-{
-    s->assist1 = deck_bpm100; s->assist2 = other_bpm100;
-}
+static inline void rmxn_assist(struct rmxn_state *s, unsigned int deck_bpm100) { s->assist = deck_bpm100; }
 
 /* A tempo chosen by hand (x 100, 0 = none, back to what is heard). The caller's thread is the audio thread. */
 static inline void rmxn_force(struct rmxn_state *s, unsigned int bpm100) { s->force_bpm100 = bpm100; }
@@ -113,7 +116,7 @@ static inline void rmxn_forget(struct rmxn_state *s, struct rmxt_state *out)
     s->have = s->agree = s->disagree = s->weak = s->locked = 0u;
     s->c0 = 0.0f; s->scale = 0.0f;
     s->period = s->inv_period = s->since = 0.0f;
-    s->beat_valid = s->off_votes = 0u; s->grid_bpm100 = 0u;
+    s->beat_valid = s->trust = 0u; s->grid_bpm100 = 0u;
     out->pub_locked = 0u; out->pub_conf100 = 0u; out->pub_period_frames = 0u; out->pub_grid_bpm100 = 0u;
 }
 
@@ -214,7 +217,7 @@ static inline void rmxn_vote(struct rmxn_state *s)
         }
     }
     if (best_sc <= 0.0f) return;
-    if (!s->beat_valid) { s->since = best_since; s->beat_valid = 1u; s->off_votes = 0u; return; }
+    if (!s->beat_valid) { s->since = best_since; s->beat_valid = 1u; s->trust = 2u; return; }
     float cur = 0.0f;
     for (unsigned int i = 0; i < n; i++) {
         float x = s->since - age[i];
@@ -227,15 +230,17 @@ static inline void rmxn_vote(struct rmxn_state *s)
     { int m = (int)(dd * inv + 16.5f); dd -= ((float)m - 16.0f) * P; }
     float add = dd < 0.0f ? -dd : dd;
     if (add < 0.10f * P) {
-        s->since += 0.3f * dd; s->off_votes = 0u;
+        s->since += (s->trust < 8u ? 0.3f : RMXN_NUDGE) * dd;       /* quickly at first, then so little that no strike is heard to move */
+        if (s->trust < RMXN_TRUST) s->trust++;
     } else if (best_sc > 1.3f * cur && best_sc > 0.5f) {
-        if (++s->off_votes >= 2u) { s->since = best_since; s->off_votes = 0u; }
-    } else s->off_votes = 0u;
+        if (s->trust) s->trust--;
+        if (!s->trust) { s->since = best_since; s->trust = 1u; }
+    }
     if (s->since < 0.0f) s->since += P;
     if (s->since >= P) s->since -= P;
 }
 
-/* An attack, in time order: pair it with the 7 before it into the histogram, keep it for the grid. */
+/* An attack, in time order: pair it with the ones before it into the histogram, keep it for the grid. */
 static inline void rmxn_commit(struct rmxn_state *s, unsigned int t, float f)
 {
     const unsigned int pairs = s->ev_n < RMXN_PAIRS ? s->ev_n : RMXN_PAIRS;
@@ -308,7 +313,7 @@ static inline void rmxn_evaluate_tempo(struct rmxn_state *s, struct rmxt_state *
         if (c >= 80u) v += s->sm[(c >> 1) - RMXN_BPM_LO];                                        /* 2 beats */
         s->score[i] = v;
         total += v;
-        if (v > best) { best = v; best_i = i; }
+        if (c >= 89u && c <= 182u && v > best) { best = v; best_i = i; }     /* the window of the answer: a slower c is often the dotted note of the beat */
     }
     float conf = best / (total * (1.0f / (float)RMXN_BINS) + 1e-12f);
     out->pub_conf100 = (unsigned int)(conf * 100.0f > 60000.0f ? 60000.0f : conf * 100.0f);
@@ -332,14 +337,16 @@ static inline void rmxn_evaluate_tempo(struct rmxn_state *s, struct rmxt_state *
     for (unsigned int i = 0; i < RMXN_BINS; i++) { h[i] *= s->hist_decay; if (h[i] < 1e-9f) h[i] = 0.0f; }
 
     if (mass < RMXN_MIN_MASS || conf < RMXN_CONF_MIN) {
-        s->weak++; if (!s->locked) s->agree = 0u;
+        /* a faint reading that agrees with the held tempo confirms it, but does not move it */
+        if (mass >= RMXN_MIN_MASS && s->locked && rmxn_same(s->c0, fine)) { s->weak = 0u; out->pub_weak = 0u; return; }
+        s->weak++; out->pub_weak = s->weak >= RMXN_DOUBT_EVALS; if (!s->locked) s->agree = 0u;
         if (s->weak >= RMXN_WEAK_EVALS && s->locked) {
             s->locked = 0u; s->have = 0u; s->beat_valid = 0u; s->agree = 0u;
             out->pub_locked = 0u; out->pub_period_frames = 0u;
         }
         return;
     }
-    s->weak = 0u;
+    s->weak = 0u; out->pub_weak = 0u;
     if (!s->have) { s->c0 = fine; s->have = 1u; s->agree = 1u; s->disagree = 0u; }
     else if (rmxn_same(s->c0, fine)) {
         float r = fine / s->c0, t = r > 1.5f ? fine * 0.5f : r < 0.75f ? fine * 2.0f : fine;
@@ -352,13 +359,13 @@ static inline void rmxn_evaluate_tempo(struct rmxn_state *s, struct rmxt_state *
         for (unsigned int k = 0; k < 3u; k++) {
             float v = k == 0u ? s->c0 : k == 1u ? 2.0f * s->c0 : 0.5f * s->c0;
             if (v < (float)RMXN_BPM_LO || v > (float)RMXN_BPM_HI - 1.0f) continue;
-            int lo = (int)(v * 0.97f) - (int)RMXN_BPM_LO, hi = (int)(v * 1.03f + 1.0f) - (int)RMXN_BPM_LO;
+            int lo = (int)(v * 0.985f) - (int)RMXN_BPM_LO, hi = (int)(v * 1.015f) - (int)RMXN_BPM_LO;   /* close: 126 must not be held by the peak of 132 */
             if (lo < 0) lo = 0;
             if (hi >= (int)RMXN_BINS) hi = (int)RMXN_BINS - 1;
             for (int j = lo; j <= hi; j++) if (s->score[j] > s0) s0 = s->score[j];
         }
         if (best > 1.25f * s0) {
-            if (++s->disagree >= 3u) { s->c0 = fine; s->agree = 1u; s->disagree = 0u; s->beat_valid = 0u; s->off_votes = 0u; }
+            if (++s->disagree >= 3u) { s->c0 = fine; s->agree = 1u; s->disagree = 0u; s->beat_valid = 0u; }
         } else s->disagree = 0u;
     }
     if (!s->locked && s->agree >= 3u && s->events_total >= RMXN_MIN_EVENTS) { s->locked = 1u; s->scale = 0.0f; s->beat_valid = 0u; }
@@ -371,24 +378,19 @@ static inline void rmxn_evaluate_tempo(struct rmxn_state *s, struct rmxt_state *
     }
 }
 
-/* The period of the beat grid. Locked on the audio: the tempo heard, with the exact number of the deck that is within
-   3 % of it (the nearest of the two; half and double count). Not locked: the master deck's tempo, in 90..180, so the
-   grid is there after three attacks instead of after the seconds a lock takes. Neither: no grid. A period that moves by
+/* The period of the beat grid. The MASTER deck's tempo, in 90..180, when it has one: exact, there after three
+   attacks, and not misled by a busy build-up. Else the tempo heard, while it is locked. Neither: no grid. A period that moves by
    less than 0.5 % keeps the phase; another one starts a new vote. */
 static inline void rmxn_grid_period(struct rmxn_state *s, struct rmxt_state *out)
 {
     unsigned int bpm100 = 0u;
     if (s->force_bpm100 >= 4000u && s->force_bpm100 <= 30000u) bpm100 = s->force_bpm100;      /* chosen by hand: as it is */
-    else if (s->locked && out->pub_bpm100 >= 4000u && out->pub_bpm100 <= 30000u) {
-        bpm100 = rmxt_fold(out->pub_bpm100);
-        unsigned int gap = 300u, exact = rmxt_snap(bpm100, s->assist1, &gap), other = rmxt_snap(bpm100, s->assist2, &gap);
-        if (other) exact = other;
-        if (exact) bpm100 = exact;
-    } else if (s->assist1 >= 4000u && s->assist1 <= 30000u) bpm100 = rmxt_fold(s->assist1);
+    else if (s->assist >= 4000u && s->assist <= 30000u) bpm100 = s->deck_last = rmxt_fold_near(s->assist, s->deck_last);
+    else if (s->locked && out->pub_bpm100 >= 4000u && out->pub_bpm100 <= 30000u) bpm100 = rmxt_fold(out->pub_bpm100);
     if (bpm100 != s->grid_bpm100) {
         float P = bpm100 ? s->k_bpm * 100.0f / (float)bpm100 : 0.0f;
         float r = s->period > 0.0f && P > 0.0f ? P / s->period : 0.0f;
-        if (!(r > 0.995f && r < 1.005f)) { s->beat_valid = 0u; s->off_votes = 0u; s->since = 0.0f; }
+        if (!(r > 0.995f && r < 1.005f)) { s->beat_valid = 0u; s->since = 0.0f; }
         s->period = P;
         s->inv_period = P > 0.0f ? 1.0f / P : 0.0f;
         if (s->since >= P) s->since = 0.0f;

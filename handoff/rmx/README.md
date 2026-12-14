@@ -21,7 +21,9 @@ library preloaded into the player (`librx3_rmx.so`, after `fbshim.so`), built fo
   1/2, 1, 2 and 4 beats, pad 8 is HOLD; deck 2 pads 1..4 are the sounds, 5 OVERDUB, 6 DELETE (hold it), 8 HOLD.
 - **Level**: the controller's MIC LEVEL knob (`RX3_RMX_LEVEL_CC`). The controller bridge sets the AUX selector to
   PORTABLE, which arms the RMX, and the knob becomes the RMX's level. The BEAT FX itself is never touched.
-- The tempo comes from the music (an onset tracker), helped by the MASTER deck's BPM.
+- The tempo (AUTO) is the MASTER deck's BPM; the music only gives the place of the beats. A track with a wrong BPM in the
+  library gives a wrong tempo: use TAP, `/2` or `x2`. Without a BPM on the deck (a track that was never analysed) it is
+  measured from the music, 90 to 180 BPM; when that fails the last one stays and blinks.
 
 ## Settings
 
